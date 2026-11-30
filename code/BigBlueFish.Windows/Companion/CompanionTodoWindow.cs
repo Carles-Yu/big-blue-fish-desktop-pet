@@ -252,6 +252,20 @@ public partial class MainWindow
                 };
                 DockPanel.SetDock(badge, Dock.Right);
                 topRow.Children.Add(badge);
+                if (item.Pinned)
+                {
+                    var pinMark = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromRgb(111, 149, 217)),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(7, 1, 7, 2),
+                        Margin = new Thickness(8, 2, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Child = new TextBlock { Text = "已钉", FontSize = 13, Foreground = Brushes.White }
+                    };
+                    DockPanel.SetDock(pinMark, Dock.Right);
+                    topRow.Children.Add(pinMark);
+                }
 
                 topRow.Children.Add(new TextBlock
                 {
@@ -310,6 +324,34 @@ public partial class MainWindow
                     var btn = new Button { Content = label, FontSize = 13, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
                     btn.Click += (_, _) => onClick();
                     return btn;
+                }
+                rowActions.Children.Add(SmallBtn(item.Pinned ? "取消钉住" : "钉在桌面", () =>
+                {
+                    try { store.SetPinned(itemId, !item.Pinned); }
+                    catch (Exception error) when (error is ArgumentException or System.IO.IOException) { ShowFormStatus(error.Message); }
+                }));
+                if (item.Pinned)
+                {
+                    var blocked = SmallBtn("从桌面收起", () => { });
+                    blocked.IsEnabled = false;
+                    blocked.ToolTip = "请先取消钉住，再从桌面收起。";
+                    rowActions.Children.Add(blocked);
+                }
+                else if (TodoStore.ShouldShowOnDesktop(item))
+                {
+                    rowActions.Children.Add(SmallBtn("从桌面收起", () =>
+                    {
+                        try { store.SetDismissedFromDesktop(itemId, true); }
+                        catch (Exception error) when (error is ArgumentException or System.IO.IOException) { ShowFormStatus(error.Message); }
+                    }));
+                }
+                else if (item.Kind == TodoStore.MemoKind || !item.Completed)
+                {
+                    rowActions.Children.Add(SmallBtn("贴到桌面", () =>
+                    {
+                        try { store.SetDismissedFromDesktop(itemId, false); }
+                        catch (Exception error) when (error is ArgumentException or System.IO.IOException) { ShowFormStatus(error.Message); }
+                    }));
                 }
                 rowActions.Children.Add(SmallBtn("定位便签", () => LocateTodoNote(itemId)));
                 rowActions.Children.Add(SmallBtn("编辑", () => LoadIntoForm(item)));

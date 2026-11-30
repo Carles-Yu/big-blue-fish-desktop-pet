@@ -34,10 +34,12 @@ public sealed class TodoItem
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
-    // Desktop note state, owned by the user interface only.
+    // Desktop note state, owned by the user interface only. Not part of the MCP contract.
     public double? Left { get; set; }
     public double? Top { get; set; }
     public bool Collapsed { get; set; }
+    public bool Pinned { get; set; }
+    public bool DismissedFromDesktop { get; set; }
 }
 
 public enum ChatNoteIntent { None, Memo, TodoRedirect }
@@ -237,6 +239,18 @@ public sealed class TodoStore
         completed_at = item.CompletedAt
     };
 
+    // Desktop visibility for a single note. The master "显示待办便签" switch is applied by the caller.
+    // Pinned notes stay; unpinned completed todos and manually dismissed notes do not appear.
+    // Memos are not auto-hidden when marked complete.
+    public static bool ShouldShowOnDesktop(TodoItem item, bool notesVisible = true)
+    {
+        if (!notesVisible) return false;
+        if (item.Pinned) return true;
+        if (item.DismissedFromDesktop) return false;
+        if (item.Kind != MemoKind && item.Completed) return false;
+        return true;
+    }
+
     // ---- Desktop & chat operations ----
 
     private static readonly string[] MemoPrefixes = ["写进备忘录", "写进备忘", "加个备忘录", "加个备忘", "记进备忘录", "记个备忘", "帮我记一下", "记一下", "记下"];
@@ -276,7 +290,7 @@ public sealed class TodoStore
         return new(ChatNoteIntent.None, "", null);
     }
 
-    public TodoItem AddMemo(string title, string? body = null, string source = "聊天")
+    public TodoItem AddMemo(string title, string? body = null, string source = "聊天", bool showOnDesktop = true)
     {
         var cleanTitle = RequireTextValue(title, "标题", TitleLimit);
         var cleanBody = Clean(body, BodyLimit);
@@ -286,7 +300,8 @@ public sealed class TodoStore
         var item = new TodoItem
         {
             Id = NewId(), Kind = MemoKind, Title = cleanTitle, Body = cleanBody,
-            Priority = DefaultPriority, Source = cleanSource, CreatedAt = now, UpdatedAt = now
+            Priority = DefaultPriority, Source = cleanSource, CreatedAt = now, UpdatedAt = now,
+            DismissedFromDesktop = !showOnDesktop
         };
         return Commit(() => { items.Add(item); return item; });
     }
@@ -344,6 +359,16 @@ public sealed class TodoStore
     });
 
     public void SetCollapsed(string id, bool collapsed) => Commit(() => { Find(id).Collapsed = collapsed; return 0; });
+
+    public void SetPinned(string id, bool pinned) => Commit(() => { Find(id).Pinned = pinned; return 0; });
+
+    public void SetDismissedFromDesktop(string id, bool dismissed) => Commit(() =>
+    {
+        var item = Find(id);
+        if (dismissed && item.Pinned) throw new ArgumentException("请先取消钉住，再从桌面收起。");
+        item.DismissedFromDesktop = dismissed;
+        return 0;
+    });
 
     public void SetPosition(string id, double left, double top) =>
         Commit(() => { var item = Find(id); item.Left = left; item.Top = top; return 0; }, false);

@@ -69,6 +69,15 @@ public partial class MainWindow
         todoNotesShown = show;
         foreach (var item in todoStore.Items)
         {
+            if (!TodoStore.ShouldShowOnDesktop(item))
+            {
+                if (todoNotes.TryGetValue(item.Id, out var hidden))
+                {
+                    try { hidden.Close(); } catch { }
+                    todoNotes.Remove(item.Id);
+                }
+                continue;
+            }
             if (!todoNotes.TryGetValue(item.Id, out var note))
             {
                 note = new CompanionTodoNote(todoStore, item, look, ReportTodoProblem, HideAllTodoNotes);
@@ -131,6 +140,17 @@ public partial class MainWindow
             SaveCompanion();
             refreshCompanionSettings?.Invoke();
         }
+        try
+        {
+            var item = todoStore.Find(id);
+            if (item.DismissedFromDesktop && !item.Pinned)
+                todoStore.SetDismissedFromDesktop(id, false);
+        }
+        catch (Exception error) when (error is System.IO.IOException or ArgumentException)
+        {
+            ReportTodoProblem(error.Message);
+            return;
+        }
         RefreshTodoNotes();
         if (todoNotes.TryGetValue(id, out var note))
         {
@@ -183,7 +203,7 @@ public partial class MainWindow
         panel.Children.Add(new TextBlock { Text = "待办便签", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 18, 0, 6) });
         panel.Children.Add(new TextBlock
         {
-            Text = "待办可在这里打开待办界面手动新建、修改与勾选，智能体也可经 MCP 的 add_todo 写入；备忘录可在「鱼鱼的聊天角落」里用口令记下。便签数据只存在本机，和鱼鱼的记忆分开，关掉记忆也不影响；可拖动、可勾选，重启后还在。外观只在这里调整。",
+            Text = "待办可在这里打开待办界面手动新建、修改与勾选，智能体也可经 MCP 的 add_todo 写入；备忘录可在「鱼鱼的聊天角落」里用口令记下。未完成的待办默认贴在桌面，勾完后会收起，也可钉住或再贴回；备忘录是否自动贴出可在下面选择。便签数据只存在本机，和鱼鱼的记忆分开，关掉记忆也不影响；可拖动、可勾选，重启后还在。外观只在这里调整。",
             Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap
         });
         void Toggle(string label, bool value, Action<bool> change)
@@ -195,6 +215,7 @@ public partial class MainWindow
         Toggle("显示待办便签", preferences.TodoNotesVisible, v => preferences.TodoNotesVisible = v);
         Toggle("便签置顶", preferences.TodoNotesTopmost, v => preferences.TodoNotesTopmost = v);
         Toggle("其他应用全屏时显示便签", preferences.TodoNotesShowOnFullscreen, v => preferences.TodoNotesShowOnFullscreen = v);
+        Toggle("新备忘录自动贴到桌面", preferences.AutoShowNewMemos, v => preferences.AutoShowNewMemos = v);
         Slider Range(string name, Func<double, string> format, double min, double max, double step, double value, Action<double> change)
         {
             var label = new TextBlock { Text = name + "：" + format(value), Margin = new Thickness(0, 12, 0, 4) };
@@ -210,7 +231,7 @@ public partial class MainWindow
         var total = todoStore?.Items.Count ?? 0;
         panel.Children.Add(new TextBlock
         {
-            Text = todoStoreError.Length > 0 ? todoStoreError : $"现有 {total} 张便签，其中 {open} 张未完成。右键便签可收起、删除或暂时藏起全部。",
+            Text = todoStoreError.Length > 0 ? todoStoreError : $"现有 {total} 张便签，其中 {open} 张未完成。右键便签可钉住、从桌面收起、折叠或删除；也可暂时藏起全部。",
             Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
         });
         var openTodo = new Button { Content = "打开待办管理", Padding = new Thickness(8), Margin = new Thickness(0, 8, 0, 4) };

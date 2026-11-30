@@ -160,9 +160,12 @@ public partial class MainWindow
                 {
                     StartTodoNotes();
                     var store = todoStore ?? throw new InvalidOperationException(todoStoreError.Length > 0 ? todoStoreError : "便签数据目录无法使用。");
-                    var added = store.AddMemo(noteCommand.Title, noteCommand.Body, "聊天");
+                    var added = store.AddMemo(noteCommand.Title, noteCommand.Body, "聊天", preferences.AutoShowNewMemos);
+                    var confirm = preferences.AutoShowNewMemos
+                        ? $"已经帮你写进备忘录啦：「{added.Title}」。桌面便签也贴好了。"
+                        : $"已经帮你写进备忘录啦：「{added.Title}」。这次没有自动贴到桌面，可在待办窗口里贴出。";
                     history.Add(("user", text));
-                    history.Add(("assistant", $"已经帮你写进备忘录啦：「{added.Title}」。桌面便签也贴好了。"));
+                    history.Add(("assistant", confirm));
                     input.Text = "";
                     Paint();
                     ChatStatus("");

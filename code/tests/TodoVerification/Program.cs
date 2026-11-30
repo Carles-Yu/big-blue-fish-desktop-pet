@@ -145,6 +145,82 @@ try
     var emptyMemo = TodoStore.ParseChatNoteCommand("记一下");
     Check(emptyMemo.Intent == ChatNoteIntent.Memo && emptyMemo.Title == "", "Empty memo command detected");
 
+    // Desktop tuck-away: complete hides, pin keeps, dismiss and show-again, un-complete, memo setting, migration, master switch.
+    var deskDir = Path.Combine(root, "desktop-tuck");
+    var desk = new TodoStore(deskDir, china, () => now);
+    var openNote = desk.AddTodo("写周报");
+    desk.SetPosition(openNote.Id, 320, 80);
+    Check(TodoStore.ShouldShowOnDesktop(openNote), "New todos appear on the desktop");
+    Check(!openNote.Pinned && !openNote.DismissedFromDesktop, "New todos start unpinned and not dismissed");
+    desk.SetCompleted(openNote.Id, true);
+    Check(!TodoStore.ShouldShowOnDesktop(desk.Find(openNote.Id)), "Completing an unpinned todo hides it");
+    Check(desk.Find(openNote.Id).Left == 320 && desk.Find(openNote.Id).Top == 80, "Hiding a completed todo keeps its position");
+    Check(!desk.Find(openNote.Id).DismissedFromDesktop, "Completing does not mark the note as manually dismissed");
+
+    var pinnedNote = desk.AddTodo("钉住的待办");
+    desk.SetPinned(pinnedNote.Id, true);
+    desk.SetCompleted(pinnedNote.Id, true);
+    Check(TodoStore.ShouldShowOnDesktop(desk.Find(pinnedNote.Id)), "A pinned todo stays on the desktop after completion");
+
+    var dismissedNote = desk.AddTodo("先收起再贴回");
+    desk.SetPosition(dismissedNote.Id, 400, 90);
+    desk.SetDismissedFromDesktop(dismissedNote.Id, true);
+    Check(!TodoStore.ShouldShowOnDesktop(desk.Find(dismissedNote.Id)), "Manual dismiss hides an incomplete todo");
+    desk.SetDismissedFromDesktop(dismissedNote.Id, false);
+    var shownAgain = desk.Find(dismissedNote.Id);
+    Check(TodoStore.ShouldShowOnDesktop(shownAgain) && shownAgain.Left == 400 && shownAgain.Top == 90, "Showing again restores the previous position");
+
+    var heldBack = desk.AddTodo("收起后再取消完成");
+    desk.SetDismissedFromDesktop(heldBack.Id, true);
+    desk.SetCompleted(heldBack.Id, true);
+    desk.SetCompleted(heldBack.Id, false);
+    Check(!TodoStore.ShouldShowOnDesktop(desk.Find(heldBack.Id)), "Un-completing a manually dismissed todo keeps it hidden");
+    desk.SetCompleted(openNote.Id, false);
+    Check(TodoStore.ShouldShowOnDesktop(desk.Find(openNote.Id)) && desk.Find(openNote.Id).Left == 320, "Un-completing a todo that was not dismissed shows it again at the old position");
+
+    var autoMemo = desk.AddMemo("默认贴出的备忘");
+    Check(TodoStore.ShouldShowOnDesktop(autoMemo) && !autoMemo.DismissedFromDesktop, "New memos appear when auto-show is on");
+    var quietMemo = desk.AddMemo("只进窗口的备忘", "正文", "聊天", false);
+    Check(quietMemo.DismissedFromDesktop && !TodoStore.ShouldShowOnDesktop(quietMemo), "New memos stay off the desktop when auto-show is off");
+    desk.SetCompleted(autoMemo.Id, true);
+    Check(TodoStore.ShouldShowOnDesktop(desk.Find(autoMemo.Id)), "Completing a memo does not auto-hide it");
+
+    Throws<ArgumentException>(() => desk.SetDismissedFromDesktop(pinnedNote.Id, true), "A pinned note cannot be dismissed until it is unpinned");
+    desk.SetPinned(pinnedNote.Id, false);
+    Check(!TodoStore.ShouldShowOnDesktop(desk.Find(pinnedNote.Id)), "Unpinning a completed todo hides it");
+
+    var deskDescribed = JsonSerializer.SerializeToElement(desk.Describe(desk.Find(openNote.Id)));
+    Check(!deskDescribed.TryGetProperty("Pinned", out _) && !deskDescribed.TryGetProperty("pinned", out _), "MCP describe has no Pinned field");
+    Check(!deskDescribed.TryGetProperty("DismissedFromDesktop", out _) && !deskDescribed.TryGetProperty("dismissedFromDesktop", out _) && !deskDescribed.TryGetProperty("dismissed_from_desktop", out _), "MCP describe has no dismiss field");
+    var completedTool = desk.Complete(J(new { id = desk.AddTodo("工具勾完").Id }));
+    var completedJson = JsonSerializer.SerializeToElement(desk.Describe(completedTool));
+    Check(completedTool.Completed && !TodoStore.ShouldShowOnDesktop(completedTool), "complete_todo hides an unpinned todo as a UI rule");
+    Check(!completedJson.TryGetProperty("pinned", out _) && !completedJson.TryGetProperty("Pinned", out _), "complete_todo describe still has no pin field");
+
+    var migrateDir = Path.Combine(root, "migrate-tuck");
+    Directory.CreateDirectory(migrateDir);
+    File.WriteAllText(Path.Combine(migrateDir, "todos.json"), """{"Version":1,"Items":[{"Id":"td-done","Title":"旧的已完成","Completed":true,"Left":100,"Top":200},{"Id":"td-open","Title":"旧的未完成","Left":12,"Top":34},{"Id":"td-memo","Kind":"memo","Title":"旧备忘","Left":50,"Top":60}]}""");
+    var migrated = new TodoStore(migrateDir, china, () => now);
+    var oldDone = migrated.Find("td-done");
+    var oldOpen = migrated.Find("td-open");
+    var oldMemo = migrated.Find("td-memo");
+    Check(!oldDone.Pinned && !oldDone.DismissedFromDesktop && !oldOpen.Pinned && !oldMemo.DismissedFromDesktop, "Legacy items load as unpinned and not dismissed");
+    Check(!TodoStore.ShouldShowOnDesktop(oldDone) && oldDone.Left == 100 && oldDone.Top == 200, "Existing unpinned completed todos hide but keep their position");
+    Check(TodoStore.ShouldShowOnDesktop(oldOpen) && oldOpen.Left == 12, "Existing incomplete todos stay on the desktop");
+    Check(TodoStore.ShouldShowOnDesktop(oldMemo) && oldMemo.Left == 50, "Existing memos stay on the desktop");
+
+    desk.SetPinned(pinnedNote.Id, true);
+    Check(!TodoStore.ShouldShowOnDesktop(desk.Find(pinnedNote.Id), false), "Master switch hides even a pinned note");
+    Check(!TodoStore.ShouldShowOnDesktop(oldOpen, false), "Master switch hides incomplete todos too");
+    Check(TodoStore.ShouldShowOnDesktop(desk.Find(pinnedNote.Id), true), "Turning the master switch on restores a pinned completed todo");
+    Check(!TodoStore.ShouldShowOnDesktop(oldDone, true), "Turning the master switch on still hides unpinned completed todos");
+    Check(TodoStore.ShouldShowOnDesktop(oldOpen, true), "Turning the master switch on keeps incomplete todos visible");
+    desk.SetDismissedFromDesktop(dismissedNote.Id, true);
+    Check(!TodoStore.ShouldShowOnDesktop(desk.Find(dismissedNote.Id), true), "Turning the master switch on does not override a manual dismiss");
+
+    var reopenedDesk = new TodoStore(deskDir, china, () => now);
+    Check(reopenedDesk.Find(pinnedNote.Id).Pinned && reopenedDesk.Find(quietMemo.Id).DismissedFromDesktop, "Pin and dismiss survive restart");
+
     Console.WriteLine($"Todo store: {checks} checks passed.");
 }
 finally

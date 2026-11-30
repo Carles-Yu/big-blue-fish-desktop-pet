@@ -13,7 +13,7 @@ namespace BigBlueFish.Windows;
 internal sealed record TodoNoteAppearance(bool Topmost, double Opacity, double FontSize);
 
 // One independent, non-activating, draggable sticky note per todo. Ticking a box only ticks it;
-// unlike the task-end notice cards, clicking a note never dismisses it.
+// unlike the task-end notice cards, clicking a note never dismisses it. Dismiss and pin are explicit.
 internal sealed class CompanionTodoNote : Window
 {
     private static readonly Color Cream = Color.FromRgb(255, 251, 244);
@@ -62,7 +62,7 @@ internal sealed class CompanionTodoNote : Window
 
     private void Render()
     {
-        var key = System.Text.Json.JsonSerializer.Serialize(store.Describe(item)) + "|" + item.Kind + "|" + item.Body + "|" + item.Collapsed + appearance;
+        var key = System.Text.Json.JsonSerializer.Serialize(store.Describe(item)) + "|" + item.Kind + "|" + item.Body + "|" + item.Collapsed + "|" + item.Pinned + "|" + item.DismissedFromDesktop + appearance;
         Topmost = appearance.Topmost;
         Opacity = Math.Clamp(appearance.Opacity, .3, 1);
         Width = WidthFor(appearance.FontSize);
@@ -89,6 +89,16 @@ internal sealed class CompanionTodoNote : Window
         fold.MouseLeftButtonDown += (_, e) => { e.Handled = true; Run(() => store.SetCollapsed(item.Id, !item.Collapsed)); };
         DockPanel.SetDock(fold, Dock.Right);
         header.Children.Add(fold);
+
+        var pin = new TextBlock
+        {
+            Text = item.Pinned ? "★" : "☆", FontSize = size, Foreground = ink, Cursor = Cursors.Hand,
+            Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+            ToolTip = item.Pinned ? "取消钉住" : "钉在桌面", Opacity = item.Pinned ? 1 : .7
+        };
+        pin.MouseLeftButtonDown += (_, e) => { e.Handled = true; Run(() => store.SetPinned(item.Id, !item.Pinned)); };
+        DockPanel.SetDock(pin, Dock.Right);
+        header.Children.Add(pin);
 
         var badgeColor = isMemo ? Color.FromRgb(138, 158, 198) : item.Priority switch { "high" => High, "low" => Low, _ => Medium };
         var badgeText = isMemo ? "备忘" : TodoStore.PriorityLabel(item.Priority);
@@ -213,6 +223,13 @@ internal sealed class CompanionTodoNote : Window
             return entry;
         }
         Add(item.Collapsed ? "展开这条便签" : "收起这条便签", () => Run(() => store.SetCollapsed(item.Id, !item.Collapsed)));
+        Add(item.Pinned ? "取消钉住" : "钉在桌面", () => Run(() => store.SetPinned(item.Id, !item.Pinned)));
+        var dismiss = Add("从桌面收起", () => Run(() => store.SetDismissedFromDesktop(item.Id, true)));
+        if (item.Pinned)
+        {
+            dismiss.IsEnabled = false;
+            dismiss.ToolTip = "请先取消钉住，再从桌面收起。";
+        }
         Add(item.Completed ? "标记为未完成" : "标记为已完成", () => Run(() => store.SetCompleted(item.Id, !item.Completed)));
         Add("删除这条便签", () =>
         {

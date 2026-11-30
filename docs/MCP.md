@@ -280,14 +280,14 @@ title 1–120 字符，question 1–4000。options 可省略，最多 8 项，�
 
 各家智能体（如 Cursor、Codex、Gemini 等）在用户提到要做的事或日程时，统一调用现有 MCP 上的 `add_todo`，把用户说到的项目、子任务、优先级和截止时间填进去，没说的字段省略/留空，不要臆造。便签数据保存在本机（`%LOCALAPPDATA%\BigBlueFish\todos\todos.json`），与鱼鱼的长期记忆分开，关掉记忆也不影响便签，重启后仍然保留；与任务通知收件箱（含 `notify_task`）及 `docs/AGENT_TODO.md` 均互相独立。
 
-桌宠必须已在运行且用户已开启 MCP，桥接程序不会自己把鱼鱼拉起来。无 MCP 版可以显示和手动勾选已有桌面便签，但不能通过 MCP 写入。便签的显示、置顶、透明度、字号和全屏隐藏等外观只能由用户在桌宠设置里调整，Agent 不能通过工具修改外观。
+桌宠必须已在运行且用户已开启 MCP，桥接程序不会自己把鱼鱼拉起来。无 MCP 版可以显示和手动勾选已有桌面便签，但不能通过 MCP 写入。便签的显示、置顶、透明度、字号、全屏隐藏，以及钉住、从桌面收起、新备忘录是否自动贴出，都只能由用户在桌宠设置或待办界面里调整，Agent 不能通过工具修改这些外观或界面状态。`Pinned` 和 `DismissedFromDesktop` 只保存在本机待办库，不是 MCP 字段；`add_todo`、`update_todo`、`list_todos`、`complete_todo` 的参数和返回都不包含它们。`complete_todo` 勾完未钉住的待办时，桌面便签会按规则收起，这只是界面副作用。
 
 | 工具 | 用途 | 必填字段 | 主要可选字段 |
 | --- | --- | --- | --- |
 | `add_todo` | 新建一条桌面待办便签，返回本地 `id` | `title` | `project`、`subtasks`、`priority`（`high`/`medium`/`low`，默认 `medium`）、`due`、`source`（省略时取 MCP `clientInfo.name`） |
 | `update_todo` | 按 `id` 修改一条待办，只改提供的字段 | `id` | `title`、`project`、`subtasks`、`priority`、`due`、`source`、`completed`；`project`/`due` 传 `null` 清空 |
 | `list_todos` | 查看本机待办便签，含按本机时区格式化的 `due_display`（默认不把聊天备忘录混入结果） | — | `status`（`open`/`completed`/`all`，默认 `open`）、`project` |
-| `complete_todo` | 勾完一条待办，或传入 `subtask_id` 只勾完单个子任务 | `id` | `subtask_id`、`completed`（默认 `true`，`false` 可取消勾选） |
+| `complete_todo` | 勾完一条待办，或传入 `subtask_id` 只勾完单个子任务；勾完未钉住的待办时桌面便签会按规则收起（界面副作用，返回值不加钉住字段） | `id` | `subtask_id`、`completed`（默认 `true`，`false` 可取消勾选） |
 
 ```json
 {"name":"add_todo","arguments":{"title":"发布 1.1.0","project":"蓝色大肥鱼","subtasks":["跑测试",{"title":"写更新日志","done":false}],"priority":"high","due":"2026-11-28T15:00"}}

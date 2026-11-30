@@ -67,6 +67,7 @@ internal sealed class CompanionPreferences
     public double TodoNotesOpacity { get; set; } = .95;
     public double TodoNotesFontSize { get; set; } = 18;
     public bool TodoNotesShowOnFullscreen { get; set; }
+    public bool AutoShowNewMemos { get; set; } = true;
     public bool CheckUpdatesOnStartup { get; set; } = true;
     public bool McpEnabled { get; set; }
     public bool PuppetMode { get; set; }
