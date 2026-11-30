@@ -365,6 +365,7 @@ public partial class MainWindow
             w.Close();
             base.Close();
         });
+        AddTodoNoteSettings(pages[0]);
 #if COMPANION_SAFE
         Action? disposeMcpSettings = null;
         AddDesktopHookSettings(pages[0]);

@@ -194,6 +194,7 @@ public partial class MainWindow
             InstallCompanionHook();
             StartDesktopHookListener();
             StartTaskNoticeOverlay();
+            StartTodoNotes();
             await LoadCompanionAnimations();
             if (preferences.CheckUpdatesOnStartup && !App.Args.Contains("--test-mode"))
             {
@@ -333,6 +334,7 @@ public partial class MainWindow
     {
         ClampCompanion();
         anchor = new Point(Left, Top);
+        RefreshTodoNotes();
     });
     private void ApplyCompanionBubbleScale(bool save = true)
     {
@@ -678,6 +680,7 @@ public partial class MainWindow
 
         if (videoPlayer != null) videoPlayer.Paused = !exitAnimation && (hiddenByUser || fullscreenHidden);
         SyncTaskNoticeOverlay();
+        SyncTodoNoteVisibility(CompanionNative.IsFullscreen());
         if (exitAnimation || hiddenByUser || fullscreenHidden || !companionReady || dragging)
             return;
         if (bubble.Visibility == Visibility.Visible && now > bubbleUntil)
@@ -765,8 +768,9 @@ public partial class MainWindow
         menu.Items.Add("设置", null, (_, _) => Dispatcher.Invoke(OpenCompanionSettings));
         menu.Items.Add("天气", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionWeather).Task.Unwrap());
         menu.Items.Add("吐字测试", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionTest).Task.Unwrap());
+        menu.Items.Add("待办", null, (_, _) => Dispatcher.Invoke(OpenTodoWindow));
         menu.Items.Add("关闭桌宠", null, (_, _) => Dispatcher.Invoke(() => base.Close()));
-        string[] icons = ["\uE7F4", "\uE713", "\uE706", "\uE8F2", "\uE8BB"];
+        string[] icons = ["\uE7F4", "\uE713", "\uE706", "\uE8F2", "\uE762", "\uE8BB"];
         for (int index = 0; index < menu.Items.Count; index++) menu.Items[index].Tag = icons[index];
         var quietItem = menu.Items.Add(quietHours.MenuLabel, null, (_, _) => Dispatcher.Invoke(ToggleQuietHours));
         quietItem.Tag = "\uE916";
@@ -843,6 +847,7 @@ public partial class MainWindow
         companionClosed = true;
         StopDesktopHookListener();
         StopTaskNoticeOverlay();
+        StopTodoNotes();
         modelInstaller?.RequestClose();
         updateWindow?.RequestClose();
         StopMcp();

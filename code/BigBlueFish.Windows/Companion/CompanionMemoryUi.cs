@@ -1,4 +1,5 @@
 ﻿using BigBlueFish.Memory;
+using BigBlueFish.Todos;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -142,6 +143,33 @@ public partial class MainWindow
                 catch (Exception error) { ChatStatus(error.Message); }
                 return;
             }
+            var noteCommand = TodoStore.ParseChatNoteCommand(text);
+            if (noteCommand.Intent == ChatNoteIntent.TodoRedirect)
+            {
+                history.Add(("user", text));
+                history.Add(("assistant", "待办需要到「待办」界面里手动添加哦，点下面的「待办」按钮就能打开，方便填项目、子任务、优先级和截止时间。"));
+                input.Text = "";
+                Paint();
+                ChatStatus("");
+                return;
+            }
+            if (noteCommand.Intent == ChatNoteIntent.Memo)
+            {
+                if (string.IsNullOrEmpty(noteCommand.Title)) { ChatStatus("口令后面还要写上备忘内容。"); return; }
+                try
+                {
+                    StartTodoNotes();
+                    var store = todoStore ?? throw new InvalidOperationException(todoStoreError.Length > 0 ? todoStoreError : "便签数据目录无法使用。");
+                    var added = store.AddMemo(noteCommand.Title, noteCommand.Body, "聊天");
+                    history.Add(("user", text));
+                    history.Add(("assistant", $"已经帮你写进备忘录啦：「{added.Title}」。桌面便签也贴好了。"));
+                    input.Text = "";
+                    Paint();
+                    ChatStatus("");
+                }
+                catch (Exception error) { ChatStatus(error.Message); }
+                return;
+            }
             if (PuppetActive) { ChatStatus("当前由 Agent 控制鱼鱼，请先退出接管模式再聊天。"); return; }
             if (!preferences.ModelEnabled || !brain.ModelAvailable) { ChatStatus("暂时无法聊天，请到设置查看。"); return; }
             if (!brain.CanRunOnCurrentPower) { ChatStatus("当前暂停了对话，请到设置查看。"); return; }
@@ -215,9 +243,15 @@ public partial class MainWindow
             RefreshPlaceholder();
             send.IsEnabled = !chatSending && !string.IsNullOrWhiteSpace(input.Text);
         };
-        var actions = new Grid { Margin = new Thickness(0, 2, 0, 3) };
-        actions.Children.Add(new TextBlock { Text = "Enter 发送 · Shift+Enter 换行", FontSize = 15, Foreground = Brushes.SlateGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 88, 0) });
+        var actions = new DockPanel { Margin = new Thickness(0, 2, 0, 3), LastChildFill = true };
+        var openTodo = new Button { Content = "待办", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetAutomationId(openTodo, "fish-chat-open-todo");
+        openTodo.Click += (_, _) => OpenTodoWindow();
+        DockPanel.SetDock(send, Dock.Right);
+        DockPanel.SetDock(openTodo, Dock.Right);
         actions.Children.Add(send);
+        actions.Children.Add(openTodo);
+        actions.Children.Add(new TextBlock { Text = "Enter 发送 · Shift+Enter 换行", FontSize = 15, Foreground = Brushes.SlateGray, VerticalAlignment = VerticalAlignment.Center });
         var webToggle = new CheckBox { Content = "联网搜索（可能产生费用）", IsChecked = preferences.ChatWebSearchEnabled, FontSize = 15, Margin = new Thickness(0, 4, 0, 2) };
         AutomationProperties.SetAutomationId(webToggle, "fish-chat-web-search");
         webToggle.Click += (_, _) => { preferences.ChatWebSearchEnabled = webToggle.IsChecked == true; SaveCompanion(); ChatStatus(preferences.ChatWebSearchEnabled && !brain.SearchAvailable() ? "联网搜索仅支持官方 DeepSeek 云端配置。" : ""); };

@@ -16,6 +16,9 @@ public sealed class ControlServer : IDisposable
     private readonly string pipe;
     private readonly object[] tools;
     private long nextSession, sequence;
+    private static readonly AsyncLocal<string?> currentClient = new();
+    // clientInfo.name reported by the MCP client that issued the tool call currently executing on this async flow.
+    public static string? CurrentClientName => currentClient.Value;
     public string? LastConnectionError { get; private set; }
     public int Connections => sessions.Values.Count(s => s.Initialized && !s.Closed);
     public ControlServer(Func<string, JsonElement, CancellationToken, Task<object>> execute, string? pipeName = null, object[]? tools = null)
@@ -67,6 +70,7 @@ public sealed class ControlServer : IDisposable
         public volatile bool Initialized;
         private int disposed;
         private bool negotiated, subscribed;
+        private string? clientName;
         private int logLevel = 1;
         public bool Closed => stop.IsCancellationRequested;
         public Session(ControlServer owner, Stream stream, CancellationToken token) { this.owner = owner; this.stream = stream; stop = CancellationTokenSource.CreateLinkedTokenSource(token); }
@@ -143,10 +147,13 @@ public sealed class ControlServer : IDisposable
             if (method == "initialize")
             {
                 negotiated = true;
+                if (args.TryGetProperty("clientInfo", out var info) && info.ValueKind == JsonValueKind.Object && info.TryGetProperty("name", out var clientValue)
+                    && clientValue.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(clientValue.GetString()))
+                { var reported = clientValue.GetString()!.Trim(); clientName = reported.Length > 60 ? reported[..60] : reported; }
                 var version = args.TryGetProperty("protocolVersion", out var requested) && requested.GetString() == "2025-03-26" ? "2025-03-26" : "2025-11-25";
                 Result(id, new { protocolVersion = version, capabilities = new { tools = new { listChanged = false }, logging = new { }, resources = new { subscribe = true, listChanged = false } },
                     serverInfo = new { name = "BigBlueFish", version = typeof(ControlServer).Assembly.GetName().Version!.ToString(3) },
-                    instructions = "控制用户本机的蓝色大肥鱼。Windows监工：真实任务结束用notify_task；需要选择或填写用ask_user，submitted才表示提交，cancelled/expired绝不表示同意。ask_user答案仅随调用返回，不在交互资源广播。Agent仍可用notify_task主动通知。Windows上，已确认的官方Gemini/Antigravity桌面任务循环结束会经本机回环钩子自动提醒；Cursor和Codex在官方钩子报任务结束时也会提醒，即使还不能区分桌面与命令行，因此命令行任务也可能弹出。不会观察命令行输出、日志或界面。先读get_settings与工具schema；AnimationIntervalSeconds只接受30–300整数秒，SpeechMinMinutes是枚举档位。say/say_next显示你提供的原文，不能把成功回执当作已读或播放完成。点击、拖动及双击输入的user_message（detail.text为原文）通过notifications/message推送，logger为bigbluefish.interaction、level为info；需接收info日志，或订阅并读取bigbluefish://interactions。客户端自行安排收到事件后的模型调用，本服务不会自动启动你的Agent轮次。资源只保留最近128条内存事件，按sequence去重，断线不保证补齐。截图会把屏幕内容交给当前客户端；ForegroundEnabled仅控制内置读屏，不限制MCP截图。开启PuppetMode需真实用户确认，等待期间其他控制与拖动可继续；模式在断开后保持，需显式关闭才能恢复自主功能。修改设置不会打开或激活设置窗口。多个客户端共享状态和队列，没有独占锁。" });
+                    instructions = "控制用户本机的蓝色大肥鱼。Windows监工：真实任务结束用notify_task；需要选择或填写用ask_user，submitted才表示提交，cancelled/expired绝不表示同意。ask_user答案仅随调用返回，不在交互资源广播。Agent仍可用notify_task主动通知。Windows上，已确认的官方Gemini/Antigravity桌面任务循环结束会经本机回环钩子自动提醒；Cursor和Codex在官方钩子报任务结束时也会提醒，即使还不能区分桌面与命令行，因此命令行任务也可能弹出。不会观察命令行输出、日志或界面。先读get_settings与工具schema；AnimationIntervalSeconds只接受30–300整数秒，SpeechMinMinutes是枚举档位。say/say_next显示你提供的原文，不能把成功回执当作已读或播放完成。点击、拖动及双击输入的user_message（detail.text为原文）通过notifications/message推送，logger为bigbluefish.interaction、level为info；需接收info日志，或订阅并读取bigbluefish://interactions。客户端自行安排收到事件后的模型调用，本服务不会自动启动你的Agent轮次。资源只保留最近128条内存事件，按sequence去重，断线不保证补齐。截图会把屏幕内容交给当前客户端；ForegroundEnabled仅控制内置读屏，不限制MCP截图。开启PuppetMode需真实用户确认，等待期间其他控制与拖动可继续；模式在断开后保持，需显式关闭才能恢复自主功能。修改设置不会打开或激活设置窗口。多个客户端共享状态和队列，没有独占锁。Windows待办便签：用户提到要做的事或日程时调用add_todo，把说到的项目、子任务、优先级和截止时间填进去，没说的字段留空；update_todo/complete_todo/list_todos按返回的本地id操作。便签与notify_task任务结束卡片无关，外观只能由用户在设置里调整。" });
                 return Task.CompletedTask;
             }
             if (method == "ping") { Result(id, new { }); return Task.CompletedTask; }
@@ -183,11 +190,12 @@ public sealed class ControlServer : IDisposable
                 var name = args.GetProperty("name").GetString()!;
                 if (!owner.tools.Any(t => JsonSerializer.SerializeToElement(t).GetProperty("name").GetString() == name)) throw new ArgumentException("未知工具。");
                 var parameters = args.TryGetProperty("arguments", out var a) ? a : JsonSerializer.SerializeToElement(new { });
+                currentClient.Value = clientName;
                 Result(id, await owner.execute(name, parameters, cancel.Token));
             }
             catch (OperationCanceledException) { Result(id, ControlTools.Error("操作已取消。")); }
             catch (Exception e) { Result(id, ControlTools.Error(e.Message)); }
-            finally { requests.TryRemove(id.ToString(), out _); }
+            finally { requests.TryRemove(id.ToString(), out _); currentClient.Value = null; }
         }
         public void Dispose()
         {

@@ -29,6 +29,9 @@ try {
     Invoke-Checked '记忆验证失败' {
         & $sdk run --project "$PSScriptRoot/tests/MemoryVerification/MemoryVerification.csproj" -c Release
     }
+    Invoke-Checked '待办便签验证失败' {
+        & $sdk run --project "$PSScriptRoot/tests/TodoVerification/TodoVerification.csproj" -c Release
+    }
     Invoke-Runner '聊天搜索验证失败' @('--chat-search')
     Invoke-Runner 'Cursor 额度验证失败' @('--cursor-quota')
     Invoke-Runner 'Gemini 额度验证失败' @('--gemini-quota')

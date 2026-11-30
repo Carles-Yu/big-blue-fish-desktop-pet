@@ -35,7 +35,7 @@ MCP 开启期间，连接者可以取得屏幕截图、读取和修改允许的�
 {"name":"update_settings","arguments":{"settings":{"AnimationIntervalSeconds":60}}}
 ```
 
-基础九个工具为 `get_settings`、`update_settings`、`list_actions`、`capture_foreground`、`capture_screen`、`play_action`、`interrupt_action`、`say`、`say_next`。Windows 标准版另有 `notify_task` 和 `ask_user`，共 11 个；Linux 仍发布基础 9 个。无参数工具传 `{}`。不要添加未定义的参数。
+基础九个工具为 `get_settings`、`update_settings`、`list_actions`、`capture_foreground`、`capture_screen`、`play_action`、`interrupt_action`、`say`、`say_next`。Windows 标准版另有 `notify_task`、`ask_user` 以及待办便签工具 `add_todo`、`update_todo`、`list_todos`、`complete_todo`，共 15 个；Linux 仍发布基础 9 个。无参数工具传 `{}`。不要添加未定义的参数。
 
 普通工具数据在 `result.content[0].text` 内，是一个 **JSON 字符串**。SDK 提供文本内容块后，还需要对该文本做一次 JSON 解析。当前工具不返回 `structuredContent`，也没有 `outputSchema`。截图工具额外返回标准 `image` 内容块，详情见截图一节。
 
@@ -275,3 +275,22 @@ title 1–120 字符，question 1–4000。options 可省略，最多 8 项，�
 关闭/取消返回 status=cancelled；等待超过时限返回 expired，都没有选项和回答，不能当作批准。时限默认 300 秒，可指定 15–600；宿主自身的工具超时可能更短，需要按宿主配置。MCP 请求取消或连接断开会关闭窗口，不能保证用户来得及回答；超时后不要自动重试或继续执行。关闭 MCP、退出或手动隐藏鱼鱼时也关闭问题。普通自由输入广播的 user_message 不具备这种请求关联能力，不应用来替代 ask_user 的响应。
 
 进程重启不会恢复待回答的问题；尚未接入全局任务收件箱与运行时事件连接器。多阶段协作见 [Agent 待办](AGENT_TODO.md)。
+
+## Windows 待办便签（一期）
+
+各家智能体（如 Cursor、Codex、Gemini 等）在用户提到要做的事或日程时，统一调用现有 MCP 上的 `add_todo`，把用户说到的项目、子任务、优先级和截止时间填进去，没说的字段省略/留空，不要臆造。便签数据保存在本机（`%LOCALAPPDATA%\BigBlueFish\todos\todos.json`），与鱼鱼的长期记忆分开，关掉记忆也不影响便签，重启后仍然保留；与左上角点一下即消的 `notify_task` 任务结束卡片及 `docs/AGENT_TODO.md` 均互相独立。
+
+桌宠必须已在运行且用户已开启 MCP，桥接程序不会自己把鱼鱼拉起来。无 MCP 版可以显示和手动勾选已有桌面便签，但不能通过 MCP 写入。便签的显示、置顶、透明度、字号和全屏隐藏等外观只能由用户在桌宠设置里调整，Agent 不能通过工具修改外观。
+
+| 工具 | 用途 | 必填字段 | 主要可选字段 |
+| --- | --- | --- | --- |
+| `add_todo` | 新建一条桌面待办便签，返回本地 `id` | `title` | `project`、`subtasks`、`priority`（`high`/`medium`/`low`，默认 `medium`）、`due`、`source`（省略时取 MCP `clientInfo.name`） |
+| `update_todo` | 按 `id` 修改一条待办，只改提供的字段 | `id` | `title`、`project`、`subtasks`、`priority`、`due`、`source`、`completed`；`project`/`due` 传 `null` 清空 |
+| `list_todos` | 查看本机待办便签，含按本机时区格式化的 `due_display`（默认不把聊天备忘录混入结果） | — | `status`（`open`/`completed`/`all`，默认 `open`）、`project` |
+| `complete_todo` | 勾完一条待办，或传入 `subtask_id` 只勾完单个子任务 | `id` | `subtask_id`、`completed`（默认 `true`，`false` 可取消勾选） |
+
+```json
+{"name":"add_todo","arguments":{"title":"发布 1.1.0","project":"蓝色大肥鱼","subtasks":["跑测试",{"title":"写更新日志","done":false}],"priority":"high","due":"2026-11-28T15:00"}}
+```
+
+`due` 支持日期 `yyyy-MM-dd`，或本机时间 `yyyy-MM-ddTHH:mm`，或带时区的 ISO 8601；桌面便签和 `due_display` 按本机时区显示。

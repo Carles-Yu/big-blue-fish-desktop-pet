@@ -25,6 +25,11 @@ Windows 使用 `Local\BlueWhaleCompanion` 互斥量限制同一登录会话中�
 | ForegroundEnabled | true | 自主生成时读取当前前台内容 |
 | StopModelOnBattery | true | 离电时取消推理并卸载本地模型 |
 | HideOnFullscreen | true | 检测到外部前台全屏时自动隐藏桌宠 |
+| TodoNotesVisible | true | Windows 是否显示桌面待办便签 |
+| TodoNotesTopmost | true | Windows 待办便签是否置顶 |
+| TodoNotesOpacity | 0.95 | Windows 待办便签透明度，0.4–1.0（界面以5%为步长） |
+| TodoNotesFontSize | 18 | Windows 待办便签字号，14–28 |
+| TodoNotesShowOnFullscreen | false | 其他应用全屏时是否继续显示 Windows 待办便签 |
 | CheckUpdatesOnStartup | true | 启动后检查新版本 |
 | McpEnabled | false | 标准版 MCP 接口，仅用户界面可以开关 |
 | PuppetMode | false | 提线木偶模式，需同时启用 MCP |
@@ -41,7 +46,7 @@ Windows 使用 `Local\BlueWhaleCompanion` 互斥量限制同一登录会话中�
 | LastBrushDate | null | 已执行每日刷牙的本地日期，yyyy-MM-dd |
 | Left、Top | null | 已保存的位置；Windows为逻辑坐标，Linux为屏幕像素坐标 |
 
-读取时会限制尺寸、动作间隔、餐时、气泡驻留索引等字段；无效地区归到默认区县。说话区间下限会归到支持的档位。气泡尺寸非有限值归到1。McpEnabled 为 false 时 PuppetMode 被置为 false。
+读取时会限制尺寸、动作间隔、餐时、气泡驻留索引等字段；无效地区归到默认区县。说话区间下限会归到支持的档位。气泡尺寸非有限值归到1。`TodoNotesOpacity` 限制在 0.4–1.0（非有限值归到 0.95），`TodoNotesFontSize` 限制在 14–28（非有限值归到 18）。McpEnabled 为 false 时 PuppetMode 被置为 false。上述待办便签外观字段仅限用户在设置中调整，不进入 MCP 设置接口。
 
 开机启动是系统设置，不保存在上述 JSON 字段中。Windows 使用当前用户 Run 键，名称为 BlueWhaleCompanion；Linux 使用当前用户配置目录的 autostart/bigbluefish.desktop。MCP 以 StartupEnabled 字段读取和修改该设置。
 
@@ -192,6 +197,10 @@ MCP 确认窗口通过异步等待用户结果，不使用禁用整个应用的�
 | interrupt_action | 立即播放 action，清空尚未播放的外部动作队列 |
 | say | text 原文立即逐字显示，不调用或改写为本地模型回答 |
 | say_next | text 覆盖上一条待说原文，下次符合普通说话节奏时显示一次 |
+| add_todo | Windows 标准版：新建桌面待办便签并写入本机待办库；`title` 必填，其余字段可省，成功返回本地 `id` |
+| update_todo | Windows 标准版：按本地 `id` 修改待办，仅更新提供的字段；`project`/`due` 传 `null` 清空，`subtasks` 整体替换并保留同名子任务勾选状态 |
+| list_todos | Windows 标准版：查看本机待办便签，参数均可省；默认 `status=open`，可按 `project` 筛选并返回本机时区 `due_display`，默认不混入聊天备忘录 |
+| complete_todo | Windows 标准版：按 `id` 勾完待办（传 `subtask_id` 时仅勾该子任务，`completed=false` 取消勾选），不删除便签 |
 
 动作名必须存在，长度最多200字符。text 不得为空白，最多4000字符。外部可以指定原先在 Disabled 池中的动作；该池只表示不参与自主随机。队列中不对重复动作去重。外部立即文字会取消正在进行的本地生成，并使旧结果失效。
 
@@ -200,6 +209,14 @@ update_settings 可以修改包括 PuppetMode、McpChatEnabled 在内的设置�
 Windows 对相关字段执行模型停止、计时重排等操作；Linux 每次应用设置都会停止模型并重排说话与事件计时，随后按设置恢复预加载。Left、Top 数值主动移动角色，Linux 转成整数像素，再按显示器工作区限制可见身体；null不主动重置位置，保存时记录实际位置。字段验证失败不应用补丁；文件或系统设置写入失败、迟到取消不保证回滚已经执行的副作用。Windows 保存失败可保留内存中的已应用设置。
 
 say_next 使用普通自动说话的可见性、设置窗口、空闲区间及倒计时门槛；已有外部原文时不要求本地模型存在或启用。吐字测试不消费待说原文。提线木偶模式暂停这条普通节奏；退出模式后待说原文仍可在下一次正常时机显示。
+
+## Windows 待办便签（一期）
+
+Windows 待办便签数据保存在独立本机待办库（`%LOCALAPPDATA%\BigBlueFish\todos\todos.json`），与鱼鱼的记忆库分开，关闭记忆也不影响便签，重启后仍然保留。每张便签为独立的奶油色无焦点桌面窗口，默认按屏幕右侧排布，支持拖动并记住位置、主项与子任务单独勾选，以及收起/展开；右键便签可收起、删除或暂时藏起全部。
+
+Windows 设置的「陪伴与外观」提供待办便签的显示、置顶、透明度（40%–100%）、字号（14–28）、其他应用全屏时是否显示，以及“把便签排回屏幕右侧”操作。便签外观只能由用户在设置里调整，Agent 不能通过 MCP 修改。
+
+使用 MCP 写入或管理待办要求鱼鱼正在运行且已开启 MCP，桥接程序不会自行启动桌宠。无 MCP 版与关闭模型时也可通过独立待办界面手动新建、修改、勾选待办并定位桌面便签（入口位于设置的「待办便签」一节、托盘菜单及聊天窗口按钮）；在「鱼鱼的聊天角落」可用明确口令（如「写进备忘录」「加个备忘」「帮我记一下」「记下」「记一下」）直接记备忘录（不调模型、不进记忆库、来源记为「聊天」），「记住」仍写进记忆库，「加个待办」则提示到待办界面手动添加。`add_todo` 仅 `title` 必填，`project`、`subtasks`、`priority`（`high`/`medium`/`low`，默认 `medium`）、`due`（`yyyy-MM-dd`、`yyyy-MM-ddTHH:mm` 或带时区的 ISO 8601）与 `source`（省略时取 MCP 客户端名）均可省略，成功返回本地 `id`，随后可由 `update_todo`、`list_todos`（默认不把备忘录混入待办列表）、`complete_todo` 按该 `id` 读取或更新。待办便签与左上角点一下即消的 `notify_task` 任务结束卡片及多阶段协作收件箱（`docs/AGENT_TODO.md`）互相独立，互不混用。
 
 ## 图形界面任务完成提醒
 

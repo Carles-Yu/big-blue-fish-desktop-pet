@@ -45,6 +45,12 @@ internal sealed class CompanionPreferences
     public bool StopModelOnBattery { get; set; } = true;
     public bool HideOnFullscreen { get; set; } = true;
     public bool ShowTaskCardsOnFullscreen { get; set; }
+    // Todo sticky notes: appearance is the user's choice only, deliberately absent from MCP SettingNames.
+    public bool TodoNotesVisible { get; set; } = true;
+    public bool TodoNotesTopmost { get; set; } = true;
+    public double TodoNotesOpacity { get; set; } = .95;
+    public double TodoNotesFontSize { get; set; } = 18;
+    public bool TodoNotesShowOnFullscreen { get; set; }
     public bool CheckUpdatesOnStartup { get; set; } = true;
     public bool McpEnabled { get; set; }
     public bool PuppetMode { get; set; }
@@ -135,6 +141,8 @@ internal sealed class CompanionPreferences
                     s.SpeechMinMinutes = NormalizeSpeechMinimum(s.SpeechMinMinutes);
                     s.BubbleDurationIndex = Math.Clamp(s.BubbleDurationIndex, 0, BubbleDurations.Length - 1);
                     s.WeatherRegionCode = CompanionRegions.District(s.WeatherRegionCode).Code;
+                    s.TodoNotesOpacity = double.IsFinite(s.TodoNotesOpacity) ? Math.Clamp(s.TodoNotesOpacity, .4, 1) : .95;
+                    s.TodoNotesFontSize = double.IsFinite(s.TodoNotesFontSize) ? Math.Clamp(s.TodoNotesFontSize, 14, 28) : 18;
                     return Initialize(s);
                 }
             }

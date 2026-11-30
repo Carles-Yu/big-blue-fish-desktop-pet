@@ -57,6 +57,24 @@ public static class ControlTools
         Tool("say", "立即按约28个组合字符/秒显示传入text原文，替换当前气泡并取消当前本地生成；不调用模型，不改写、朗读或解析Markdown。不能全为空白，运行时最多4000个UTF-16单元。无需本地模型或插电；不自动恢复隐藏角色，不清除say_next待说原文。displayed=true表示进入显示流程，并非用户已看见或吐字完成。", """{"text":{"type":"string","minLength":1,"maxLength":4000}}""", ["text"]),
         Tool("say_next", "仅保存一条待说原文，新调用覆盖旧调用。下次满足正常说话倒计时、可见、未拖动、未开设置/安装窗口、键鼠空闲8–600秒等条件时显示；不要求本地模型可用。pending=true只表示已保存，不保证何时显示。提线木偶模式暂停该节奏，吐字测试不消费它；关闭MCP或退出清除，单纯断开仍保留。", """{"text":{"type":"string","minLength":1,"maxLength":4000}}""", ["text"])
     ];
+    private const string TodoFields = """
+        "title":{"type":"string","minLength":1,"maxLength":200,"description":"待办标题，必填。"},
+        "project":{"type":["string","null"],"maxLength":120,"description":"对应项目；用户没说就省略。"},
+        "subtasks":{"type":"array","maxItems":50,"description":"子任务清单，可单独勾选。每项为文字，或{title,done}。","items":{"anyOf":[{"type":"string","minLength":1,"maxLength":200},{"type":"object","additionalProperties":false,"required":["title"],"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"done":{"type":"boolean"}}}]}},
+        "priority":{"type":"string","enum":["high","medium","low"],"description":"优先级高/中/低；用户没说就省略，默认medium。"},
+        "due":{"type":["string","null"],"maxLength":40,"description":"截止：日期yyyy-MM-dd，或时间yyyy-MM-ddTHH:mm（按本机时区）/带时区的ISO 8601；用户没说就省略。"}
+        """;
+    // Windows-only todo sticky note tools. Kept separate from Definitions so Linux and notify_task stay unchanged.
+    public static object[] TodoDefinitions => [
+        Tool("add_todo", "Windows：把用户要做的事或日程贴成桌面待办便签并存到本机，返回本地id。只填用户说到的项目、子任务、优先级和截止时间，没说的字段省略，不要臆造。source填你的名称（如Cursor、Codex、Gemini），省略时用MCP客户端名。与notify_task任务结束卡片无关；便签外观只能由用户在设置里调整。", "{" + TodoFields + """
+            ,"source":{"type":"string","maxLength":60,"description":"来源智能体名称，可省略。"}}
+            """, ["title"]),
+        Tool("update_todo", "Windows：按id修改一条待办，只改提供的字段。project/due传null清空；subtasks整体替换，同名子任务保留勾选状态；completed可勾完或取消。", """{"id":{"type":"string","minLength":1,"maxLength":64}""" + "," + TodoFields + """
+            ,"source":{"type":"string","maxLength":60},"completed":{"type":"boolean"}}
+            """, ["id"]),
+        Tool("list_todos", "Windows：查看本机待办便签。status默认open（未完成），可选completed或all；可按project筛选。due_display为本机时区显示。", """{"status":{"type":"string","enum":["open","completed","all"],"default":"open"},"project":{"type":"string","maxLength":120}}"""),
+        Tool("complete_todo", "Windows：勾完一条待办；给subtask_id时只勾这个子任务。completed=false可取消勾选。不会删除便签。", """{"id":{"type":"string","minLength":1,"maxLength":64},"subtask_id":{"type":"string","minLength":1,"maxLength":64},"completed":{"type":"boolean","default":true}}""", ["id"])
+    ];
     private static object Tool(string name, string description, string properties, string[]? required = null) => new {
         name, description, inputSchema = new { type = "object", properties = JsonSerializer.Deserialize<JsonElement>(properties),
             required = required ?? [], additionalProperties = false } };

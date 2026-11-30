@@ -43,7 +43,7 @@ public partial class MainWindow
 
     private void InitializeMcp()
     {
-        if (preferences.McpEnabled) mcpServer ??= new ControlServer(ExecuteMcp);
+        if (preferences.McpEnabled) mcpServer ??= new ControlServer(ExecuteMcp, tools: [.. ControlTools.Definitions, .. ControlTools.TodoDefinitions]);
         if (PuppetActive) brain.Stop();
     }
     private void StopMcp()
@@ -104,6 +104,7 @@ public partial class MainWindow
     private async Task<object> ExecuteMcp(string name, JsonElement args, CancellationToken token)
     {
         // All mutations, scheduling and target selection run on the ordinary WPF dispatcher.
+        var client = ControlServer.CurrentClientName; // Read before switching threads.
         return await Dispatcher.InvokeAsync(async () =>
         {
             token.ThrowIfCancellationRequested();
@@ -111,6 +112,8 @@ public partial class MainWindow
             switch (name)
             {
                 case "notify_task": return NotifyAgentTask(args);
+                case "add_todo": case "update_todo": case "list_todos": case "complete_todo":
+                    return ControlTools.Text(ExecuteTodoTool(name, args, client));
                 case "ask_user": return await AskAgentUser(args, token);
                 case "get_settings":
                     return ControlTools.Text(new { settings = CurrentMcpSettings(), state = new {

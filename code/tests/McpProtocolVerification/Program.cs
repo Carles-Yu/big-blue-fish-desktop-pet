@@ -76,4 +76,40 @@ Check(secondLine!.Contains("2025-03-26"), "Reconnect and older protocol negotiat
 server.Dispose();
 await second.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
 Check(second.HasExited, "Disabling service disconnects bridge");
+
+// Windows server with todo sticky note tools exposes 15 tools and passes clientInfo.name.
+var todoPipe = "BigBlueFish.TodoVerification." + Guid.NewGuid().ToString("N");
+string? seenClient = null;
+using var todoServer = new ControlServer((name, callArgs, token) =>
+{
+    seenClient = ControlServer.CurrentClientName;
+    return Task.FromResult(ControlTools.Text(new { name, callArgs, client = seenClient }));
+}, todoPipe, [.. ControlTools.Definitions, .. ControlTools.TodoDefinitions]);
+using var todoProc = Process.Start(new ProcessStartInfo(bridge) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+    ArgumentList = { "--pipe", todoPipe } })!;
+async Task<JsonElement> TodoReq(int id, string method, object? parameters = null)
+{
+    await todoProc.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method, @params = parameters ?? new { } }));
+    using var timeout = new CancellationTokenSource(10000);
+    while (true)
+    {
+        var line = await todoProc.StandardOutput.ReadLineAsync(timeout.Token) ?? throw new IOException("Bridge exited: " + await todoProc.StandardError.ReadToEndAsync());
+        using var doc = JsonDocument.Parse(line); var value = doc.RootElement.Clone();
+        if (value.TryGetProperty("id", out var found) && found.ValueKind == JsonValueKind.Number && found.GetInt32() == id) return value;
+    }
+}
+var todoInit = await TodoReq(1, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "Codex", version = "1" } });
+Check(todoInit.GetProperty("result").GetProperty("instructions").GetString()!.Contains("add_todo"), "Handshake mentions add_todo");
+await todoProc.StandardInput.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+var todoList = await TodoReq(2, "tools/list");
+var todoTools = todoList.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
+Check(todoTools.Length == 15, "Windows server exposes 15 tools including 4 todo tools");
+foreach (var t in new[] { "add_todo", "update_todo", "list_todos", "complete_todo" })
+    Check(todoTools.Any(x => x.GetProperty("name").GetString() == t), "Todo tool listed: " + t);
+var todoCall = await TodoReq(3, "tools/call", new { name = "add_todo", arguments = new { title = "写文档" } });
+Check(todoCall.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!.Contains("Codex") && seenClient == "Codex", "Client name propagated to todo tool");
+todoProc.StandardInput.Close();
+await todoProc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+todoServer.Dispose();
+
 Console.WriteLine($"MCP protocol: {checks} checks passed.");
