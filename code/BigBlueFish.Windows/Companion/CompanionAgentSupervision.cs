@@ -1,5 +1,6 @@
 ﻿#if !COMPANION_SAFE
 using BigBlueFish.Control;
+using BigBlueFish.DesktopHooks;
 using System;
 using System.Linq;
 using System.Text.Json;
@@ -25,10 +26,11 @@ public partial class MainWindow
         var status = ControlTools.RequiredText(args, "status", 20);
         if (status is not ("completed" or "failed")) throw new ArgumentException("status 必须为 completed 或 failed。");
         var phrase = status == "completed" ? "已完成" : "未能完成";
-        EnqueueTaskNotice("任务", title, phrase);
-        notifyIcon.ShowBalloonTip(10000, title.Length > 63 ? title[..63] : title, message.Length > 240 ? message[..240] + "…" : message,
-            status == "completed" ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Warning);
-        return ControlTools.Text(new { accepted = true, status, userRead = false });
+        var accepted = EnqueueTaskNotice(TaskNoticeStore.McpTool, title, phrase, TaskNoticeSourceKind.McpNotifyTask);
+        if (accepted && !TaskNoticesMuted)
+            notifyIcon?.ShowBalloonTip(10000, title.Length > 63 ? title[..63] : title, message.Length > 240 ? message[..240] + "…" : message,
+                status == "completed" ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Warning);
+        return ControlTools.Text(new { accepted, status, userRead = false });
     }
 
     private async Task<object> AskAgentUser(JsonElement args, CancellationToken token)

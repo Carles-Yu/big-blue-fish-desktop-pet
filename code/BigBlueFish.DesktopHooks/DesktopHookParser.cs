@@ -26,7 +26,8 @@ public sealed record DesktopHookReminder(
     string Message,
     string? ProjectName,
     string AnimationId,
-    string? ModelName = null);
+    string? ModelName = null,
+    TaskNoticeSessionKey? SessionKey = null);
 
 public static class DesktopHookParser
 {
@@ -143,7 +144,10 @@ public static class DesktopHookParser
         var project = FirstProjectName(payload, "workspace_roots");
         if (project is null && env.TryGetValue("CURSOR_PROJECT_DIR", out var projectDir))
             project = ProjectNameFromPath(projectDir);
-        reminder = Build(DesktopHookSource.Cursor, CursorOutcome(status), project);
+        reminder = Build(DesktopHookSource.Cursor, CursorOutcome(status), project) with
+        {
+            SessionKey = ReadSessionKey(payload, "conversation_id")
+        };
         discardReason = "";
         return true;
     }
@@ -162,7 +166,10 @@ public static class DesktopHookParser
             return false;
         }
 
-        reminder = Build(DesktopHookSource.Codex, CodexOutcome(eventName), FirstProjectName(payload, "workspace_roots"));
+        reminder = Build(DesktopHookSource.Codex, CodexOutcome(eventName), FirstProjectName(payload, "workspace_roots")) with
+        {
+            SessionKey = ReadSessionKey(payload, "session_id", "turn_id")
+        };
         discardReason = "";
         return true;
     }
@@ -359,6 +366,15 @@ public static class DesktopHookParser
 
     static bool IsAllowedEnvName(string? name) =>
         !string.IsNullOrWhiteSpace(name) && AllowedEnvNames.Contains(name);
+
+    static TaskNoticeSessionKey? ReadSessionKey(JsonObject payload, string sessionField, string? turnField = null)
+    {
+        var session = ReadString(payload, sessionField);
+        if (string.IsNullOrWhiteSpace(session))
+            return null;
+        var turn = turnField == null ? null : ReadString(payload, turnField);
+        return new TaskNoticeSessionKey(session, string.IsNullOrWhiteSpace(turn) ? null : turn);
+    }
 
     static string? ReadString(JsonObject obj, string name)
     {

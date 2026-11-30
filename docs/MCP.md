@@ -256,13 +256,13 @@ Windows 位置字段是 `Left`、`Top`，Linux 为 `X`、`Y`；它们描述角�
 
 ## Windows 基础监工（2026-10-27）
 
-第一版依赖 Agent 主动调用 notify_task / ask_user，不拦截宿主原生审批。Windows 现已通过官方钩子自动提醒任务结束：Gemini / Antigravity 只提醒已确认的桌面任务循环结束（完全空闲且路径可区分桌面与命令行）；Cursor 和 Codex 在官方钩子报任务结束时也会提醒，即使还不能区分桌面与命令行，因此命令行任务也可能弹出。这些提醒和 MCP notify_task 都会进入左上角可堆积、点击即消的通知卡片队列，而不再占用鱼鱼身边的单条气泡。不会观察命令行输出、日志或界面。Linux 仍不自动监测原生任务。无需 DSH，无需内置模型，不额外调用模型。连接两边 MCP 后，可在各自 Agent 规则中约定：真正完成或失败时仍可调用 notify_task；有需要用户决定或填写的问题时调用 ask_user 并等待实际结果。
+第一版依赖 Agent 主动调用 notify_task / ask_user，不拦截宿主原生审批。Windows 现已通过官方钩子自动提醒任务结束：Gemini / Antigravity 只提醒已确认的桌面任务循环结束（完全空闲且路径可区分桌面与命令行）；Cursor 和 Codex 在官方钩子报任务结束时也会提醒，即使还不能区分桌面与命令行，因此命令行任务也可能弹出。这些提醒和 MCP notify_task 共用任务通知收件箱与左上角覆盖层。点卡片将其收起并标为已读，收件箱仍保留记录。不会观察命令行输出、日志或界面。Linux 仍不自动监测原生任务。无需 DSH，无需内置模型，不额外调用模型。连接两边 MCP 后，可在各自 Agent 规则中约定：真正完成或失败时仍可调用 notify_task；有需要用户决定或填写的问题时调用 ask_user 并等待实际结果。
 
 ```json
 {"name":"notify_task","arguments":{"title":"蓝色大肥鱼 · 聊天界面","message":"修改和相关测试已完成，请查看交付结果。","status":"completed"}}
 ```
 
-status 仅 completed / failed；title 1–120 字符，message 1–2000。加入左上角任务通知卡片队列（工具名记为「任务」，项目取 title，状态为已完成或未能完成），并请求 Windows 托盘通知；托盘标题和正文受系统长度限制会截短。长说明只出现在托盘，不写进卡片。accepted=true,userRead=false 只表示提交提醒，不表示用户已读；Windows 通知设置可能阻止通知。
+status 仅 completed / failed；title 1–120 字符，message 1–2000。历史工具名为「任务」，项目取 title，状态为「已完成」或「未能完成」。任务通知已启用且未静音时，请求显示左上角卡片和 Windows 托盘气球。message 只用于气球，气球标题和正文受系统长度限制。accepted=true,userRead=false 表示已存入收件箱，初始状态为未读。MCP 任务通知开关关闭或历史写入失败时返回 accepted=false。静音期间仍可写入未读通知。
 
 ```json
 {"name":"ask_user","arguments":{"title":"聊天界面 · 需要你决定","question":"发送按钮放在哪里？","options":["右下角","输入框右侧"],"timeout_seconds":300}}
@@ -278,7 +278,7 @@ title 1–120 字符，question 1–4000。options 可省略，最多 8 项，�
 
 ## Windows 待办便签（一期）
 
-各家智能体（如 Cursor、Codex、Gemini 等）在用户提到要做的事或日程时，统一调用现有 MCP 上的 `add_todo`，把用户说到的项目、子任务、优先级和截止时间填进去，没说的字段省略/留空，不要臆造。便签数据保存在本机（`%LOCALAPPDATA%\BigBlueFish\todos\todos.json`），与鱼鱼的长期记忆分开，关掉记忆也不影响便签，重启后仍然保留；与左上角点一下即消的 `notify_task` 任务结束卡片及 `docs/AGENT_TODO.md` 均互相独立。
+各家智能体（如 Cursor、Codex、Gemini 等）在用户提到要做的事或日程时，统一调用现有 MCP 上的 `add_todo`，把用户说到的项目、子任务、优先级和截止时间填进去，没说的字段省略/留空，不要臆造。便签数据保存在本机（`%LOCALAPPDATA%\BigBlueFish\todos\todos.json`），与鱼鱼的长期记忆分开，关掉记忆也不影响便签，重启后仍然保留；与任务通知收件箱（含 `notify_task`）及 `docs/AGENT_TODO.md` 均互相独立。
 
 桌宠必须已在运行且用户已开启 MCP，桥接程序不会自己把鱼鱼拉起来。无 MCP 版可以显示和手动勾选已有桌面便签，但不能通过 MCP 写入。便签的显示、置顶、透明度、字号和全屏隐藏等外观只能由用户在桌宠设置里调整，Agent 不能通过工具修改外观。
 

@@ -31,6 +31,28 @@ internal static class Program
         checks++;
     }
 
+    private static int TaskNoticePreferences()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var preferences = System.Text.Json.JsonSerializer.Deserialize<CompanionPreferences>("{}")!;
+        var quiet = new CompanionQuietHours(preferences, () => now);
+        string[] tools = ["Cursor", "Codex", "Gemini", "任务"];
+        Check(tools.All(preferences.TaskNoticeEnabled), "Task tools default to enabled in older preferences");
+        quiet.Start();
+        Check(quiet.Active && !preferences.TaskNoticesMuted(now), "Quiet hour does not mute task alerts");
+        quiet.Resume();
+        preferences.TaskNoticeMuteUntilUtc = now.AddHours(1);
+        preferences.CursorTaskNotices = false;
+        preferences.McpTaskNotices = false;
+        var reloaded = System.Text.Json.JsonSerializer.Deserialize<CompanionPreferences>(
+            System.Text.Json.JsonSerializer.Serialize(preferences))!;
+        Check(!quiet.Active && reloaded.TaskNoticesMuted(now) && !reloaded.TaskNoticesMuted(now.AddHours(1)),
+            "Task mute survives restart and expires independently of quiet hour");
+        Check(!reloaded.TaskNoticeEnabled("Cursor") && !reloaded.TaskNoticeEnabled("任务") &&
+            reloaded.TaskNoticeEnabled("Codex") && reloaded.TaskNoticeEnabled("Gemini"), "Per-tool settings persist independently");
+        return 0;
+    }
+
     static async Task<int> Main(string[] args)
     {
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BIGBLUEFISH_GEMINI_QUOTA_FIXTURE")))
@@ -45,6 +67,7 @@ internal static class Program
             if (args[0] == "--cursor-quota") return await CursorQuotaVerification.Run(args.Contains("--live"));
             if (args[0] == "--gemini-quota") return await GeminiQuotaVerification.Run(args.Contains("--live"));
             if (args[0] == "--agent-ui") return AgentUiVerification.Run(args[1]);
+            if (args[0] == "--task-notice-preferences") return TaskNoticePreferences();
             if (args[0] == "--memory-ui") return MemoryUiVerification.Run(args[1]);
             if (args[0] == "--balance") return BalanceQueryCheck();
             if (args[0] == "--cloud-quiet") return await CloudQuietVerification.Run(args[1]);

@@ -172,6 +172,16 @@ Check(ended.Title == "Codex · proj 结束了" && ended.Message == "Codex 这一
 var interrupted = DesktopHookParser.Build(DesktopHookSource.Codex, DesktopHookOutcome.Interrupted, null);
 Check(interrupted.Title == "Codex 被停下了" && interrupted.Message == "Codex 这一轮被停下了。" && interrupted.AnimationId == "点击回应-傲娇生气", "Interrupted title works without a project name");
 
+Check(cursorReminder.SessionKey == new TaskNoticeSessionKey("c1"), "Cursor uses the official conversation_id");
+Check(codexReminder.SessionKey == new TaskNoticeSessionKey("s1", "t1"), "Codex keeps the session_id and turn_id");
+Check(geminiOk.SessionKey == null, "Gemini paths and unofficial identifiers are not stored");
+Check(Parse("cursor", """{"status":"completed","conversation_id":42}""", out var noCursorId, out _) &&
+    noCursorId!.SessionKey == null, "A non-string Cursor conversation ID is ignored");
+Check(Parse("codex", """{"hook_event_name":"Stop","session_id":"  ","turn_id":"t1"}""", out var noCodexId, out _) &&
+    noCodexId!.SessionKey == null, "A Codex turn alone is not a session key");
+Check(Parse("codex", """{"hook_event_name":"Stop","session_id":"s1","turn_id":false}""", out var noTurnId, out _) &&
+    noTurnId!.SessionKey == new TaskNoticeSessionKey("s1"), "A non-string Codex turn is ignored");
+
 var delivered = new System.Collections.Concurrent.ConcurrentBag<DesktopHookReminder>();
 using (var server = DesktopHookServer.Start(delivered.Add))
 {
@@ -190,33 +200,128 @@ using (var server = DesktopHookServer.Start(delivered.Add))
     string Wrap(string source, string payloadJson) =>
         string.Concat("{\"source\":\"", source, "\",\"payload\":", payloadJson, "}");
 
+    var denied = Post(server.Url, "wrong-token", Wrap("gemini", geminiDesktop));
+    Check((int)denied.StatusCode == 401 && delivered.IsEmpty, "Loopback server rejects a bad bearer token");
+    var cli = Post(server.Url, server.Token, Wrap("gemini", geminiCli));
+    Check((int)cli.StatusCode == 204 && delivered.IsEmpty, "Gemini CLI events cannot reach the history callback");
+    var invalid = Post(server.Url, server.Token, Wrap("cursor", """{"status":"running"}"""));
+    Check((int)invalid.StatusCode == 204 && delivered.IsEmpty, "Invalid payloads cannot reach the history callback");
     var ok = Post(server.Url, server.Token, Wrap("gemini", geminiDesktop));
     Check((int)ok.StatusCode == 204 && delivered.Count == 1 && delivered.Single().Source == DesktopHookSource.Gemini, "Loopback server accepts a confirmed Gemini desktop event");
-    var denied = Post(server.Url, "wrong-token", Wrap("gemini", geminiDesktop));
-    Check((int)denied.StatusCode == 401 && delivered.Count == 1, "Loopback server rejects a bad bearer token");
     var cursorOk = Post(server.Url, server.Token, Wrap("cursor", cursorCompleted));
     Check((int)cursorOk.StatusCode == 204 && delivered.Count == 2 && delivered.Any(item => item.Source == DesktopHookSource.Cursor && item.Outcome == DesktopHookOutcome.Completed), "Loopback server accepts a Cursor official hook event");
     var codexOk = Post(server.Url, server.Token, Wrap("codex", codexStop));
     Check((int)codexOk.StatusCode == 204 && delivered.Count == 3 && delivered.Any(item => item.Source == DesktopHookSource.Codex && item.Outcome == DesktopHookOutcome.Ended), "Loopback server accepts a Codex Stop event");
-    var cli = Post(server.Url, server.Token, Wrap("gemini", geminiCli));
-    Check((int)cli.StatusCode == 204 && delivered.Count == 3, "Gemini CLI events are discarded by the receive socket");
 }
 
 
-var notices = new TaskNoticeQueue();
-var first = notices.Enqueue("Cursor", "alpha", "已完成");
-var second = notices.Enqueue("Codex", "beta", "结束了");
-Check(notices.Items.Count == 2 && notices.Items[0].Id == second.Id && notices.Items[1].Id == first.Id, "Newest task notice is stacked on top");
-Check(notices.Visible.Count == 2 && notices.Visible[0].Tool == "Codex" && notices.Visible[0].ProjectName == "beta" && notices.Visible[0].Status == "结束了", "Visible cards show tool, project, and status");
-Check(notices.Dismiss(second.Id) && notices.Items.Count == 1 && notices.Items[0].Id == first.Id && !notices.Dismiss("missing"), "Clicking a card dismisses only that card");
-var bare = notices.Enqueue("Gemini", "  ", "已取消");
-Check(bare.ProjectName is null, "Blank project names are omitted from the card");
-Check(notices.Dismiss(bare.Id) && notices.Items.Count == 1 && notices.Items[0].Id == first.Id, "A blank-project card can be dismissed on its own");
-for (var i = 0; i < 8; i++)
-    notices.Enqueue("Cursor", "p" + i, "已完成");
-Check(notices.Items.Count == 9 && notices.Visible.Count == 8 && notices.Visible[0].ProjectName == "p7" && notices.Items[8].Id == first.Id, "Only eight cards are shown, keeping older ones collapsed");
-notices.Dismiss(notices.Visible[0].Id);
-Check(notices.Visible.Count == 8 && notices.Visible[7].Id == first.Id, "Dismissing a visible card reveals the oldest collapsed one");
+var directory = Path.Combine(Path.GetTempPath(), "fish-task-notices-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(directory);
+try
+{
+    var path = Path.Combine(directory, "notices.json");
+    var now = new DateTimeOffset(2026, 11, 26, 16, 51, 0, TimeSpan.FromHours(8));
+    var notices = new TaskNoticeStore(path, () => now);
+    notices.SaveHookConfigs(new() { ["Cursor"] = "已创建。", ["Codex"] = "无需改动。", ["Gemini"] = "写入失败。" });
+    Check(notices.HookConfig("Cursor") == "已创建。" && notices.EventStatus("Cursor") == "尚未收到过事件",
+        "Writing configuration is independent of receiving an event");
+    foreach (var reminder in delivered.Where(item => item.Source != DesktopHookSource.Gemini))
+        notices.Enqueue(DesktopHookParser.AppName(reminder.Source), reminder.ProjectName,
+            DesktopHookParser.ResultPhrase(reminder.Outcome), TaskNoticeSourceKind.OfficialHook, reminder.SessionKey);
+    Check(notices.LastReceived("Gemini") == null && notices.LastReceived("Cursor") == now &&
+        notices.LastReceived("Codex") == now && notices.EventStatus("Codex").StartsWith("最近一次："), "Event status only follows an enqueued event");
+
+    var first = notices.Items.Single(item => item.Tool == "Cursor");
+    var second = notices.Items.Single(item => item.Tool == "Codex");
+    var queue = new TaskNoticeQueue();
+    queue.Project(notices.Items, _ => true, false);
+    Check(queue.Visible.Count == 2 && queue.Visible.All(item => !item.Read && !item.DismissedFromOverlay),
+        "New events are unread and projected");
+    Check(first.CreatedAt.Offset == TimeSpan.Zero && first.CreatedAt == now && TaskNotice.LocalTime(first.CreatedAt).EndsWith(now.ToLocalTime().ToString("HH:mm")),
+        "Timestamps are stored in UTC and rendered in local time");
+    notices.MarkRead(second.Id, dismiss: true);
+    queue.Project(notices.Items, _ => true, false);
+    Check(queue.Visible.Single().Id == first.Id && notices.Items.Single(item => item.Id == second.Id) is { Read: true, DismissedFromOverlay: true },
+        "Clicking a single card marks it read and dismisses it without deleting it");
+
+    now = now.AddSeconds(2);
+    Check(!notices.Enqueue("Cursor", "different project", first.Status, TaskNoticeSourceKind.OfficialHook, first.SessionKey) &&
+        notices.LastReceived("Cursor") == first.CreatedAt, "Duplicate official events do not create a new row or update the enqueue time");
+    Check(notices.Enqueue("Cursor", first.ProjectName, "已取消", TaskNoticeSourceKind.OfficialHook, first.SessionKey),
+        "A different status is a distinct official event");
+    Check(notices.Enqueue("Codex", second.ProjectName, second.Status, TaskNoticeSourceKind.OfficialHook, new("s1", "t2")),
+        "Codex keeps different turns in a session as distinct events");
+    Check(notices.Enqueue("Cursor", first.ProjectName, first.Status, TaskNoticeSourceKind.OfficialHook) &&
+        notices.Enqueue("Cursor", first.ProjectName, first.Status, TaskNoticeSourceKind.OfficialHook),
+        "Events without a session key are never combined by project");
+    Check(notices.Enqueue(TaskNoticeStore.McpTool, "alpha", "已完成", TaskNoticeSourceKind.McpNotifyTask, new("unsupplied")) &&
+        notices.Items[0] is { Tool: "任务", SessionKey: null, SourceKind: TaskNoticeSourceKind.McpNotifyTask },
+        "MCP uses the task label and no session key");
+
+    now = now.AddSeconds(11);
+    Check(notices.Enqueue("Cursor", first.ProjectName, first.Status, TaskNoticeSourceKind.OfficialHook, first.SessionKey),
+        "A repeat outside the short window creates a new event");
+    for (var i = 0; i < 8; i++)
+        notices.Enqueue("Cursor", "p" + i, "已完成", TaskNoticeSourceKind.OfficialHook);
+    queue.Project(notices.Items, _ => true, false);
+    Check(queue.Visible.Count == TaskNoticeQueue.VisibleLimit && queue.Visible[0].ProjectName == "p7",
+        "The projection shows the newest eight cards");
+    var next = notices.Items[8].Id;
+    notices.MarkRead(queue.Visible[0].Id, dismiss: true);
+    queue.Project(notices.Items, _ => true, false);
+    Check(queue.Visible[7].Id == next, "Clicking a visible card reveals the next unread card");
+
+    notices = new TaskNoticeStore(path, () => now);
+    queue.Project(notices.Items, _ => true, false);
+    Check(queue.Visible.Count == 8 && queue.Visible[0].ProjectName == "p6" &&
+        notices.Items.Single(item => item.Id == second.Id).Read, "Restart projects only unread, undismissed records");
+    Check(File.Exists(path + ".bak") && notices.LastReceived("Codex") != null &&
+        notices.HookConfig("Codex") == "无需改动。" && notices.EventStatus("Gemini") == "尚未收到过事件",
+        "Atomic backup, configuration, and last event status survive restart independently");
+    queue.Project(notices.Items, tool => tool != "Cursor", false);
+    Check(queue.Visible.All(item => item.Tool != "Cursor") && notices.Items.Any(item => item.Tool == "Cursor"),
+        "Disabling a tool hides its cards and preserves history");
+    queue.Project(notices.Items, _ => true, true);
+    Check(queue.Visible.Count == 0 && notices.Items.Any(item => !item.Read), "Muting hides cards while keeping unread records");
+    var offOverlay = notices.Items.First(item => !item.Read);
+    notices.MarkRead(offOverlay.Id, dismiss: false);
+    Check(notices.Items.First(item => item.Id == offOverlay.Id) is { Read: true, DismissedFromOverlay: false },
+        "Reading an inbox row without a visible card records only the read state");
+    queue.Project(notices.Items, _ => true, false);
+    var visible = queue.Visible.Select(item => item.Id).ToArray();
+    var count = notices.Items.Count;
+    notices.MarkAllRead(visible);
+    notices = new TaskNoticeStore(path, () => now);
+    queue.Project(notices.Items, _ => true, false);
+    Check(queue.Visible.Count == 0 && notices.Items.Count == count && notices.Items.All(item => item.Read) &&
+        notices.Items.Where(item => visible.Contains(item.Id)).All(item => item.DismissedFromOverlay), "Mark all read keeps history and dismisses visible cards across restart");
+
+    File.WriteAllText(path, "{ unreadable history");
+    notices = new TaskNoticeStore(path, () => now);
+    Check(!File.Exists(path) && File.ReadAllText(Directory.GetFiles(directory, "notices.json.unreadable-*").Single()) == "{ unreadable history" &&
+        notices.Items.Count == count, "An unreadable primary is moved aside and history is recovered from backup");
+    Directory.CreateDirectory(path + ".tmp");
+    try
+    {
+        notices.Enqueue("Gemini", "write failure", "未能完成", TaskNoticeSourceKind.OfficialHook);
+        Check(false, "An unusable temp path must fail the write");
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+    {
+        Check(notices.Items.Count == count && notices.LastReceived("Gemini") == null,
+            "A failed save leaves history and event status unchanged");
+    }
+    Directory.Delete(path + ".tmp");
+    for (var i = 0; i <= TaskNoticeStore.HistoryLimit; i++)
+        notices.Enqueue("Cursor", "limit-" + i, "已完成", TaskNoticeSourceKind.OfficialHook);
+    Check(notices.Items.Count == TaskNoticeStore.HistoryLimit && notices.Items[0].ProjectName == "limit-500" &&
+        notices.Items[^1].ProjectName == "limit-1" && notices.LastReceived("Codex") != null,
+        "History evicts oldest entries while retaining the last event time per tool");
+}
+finally
+{
+    Directory.Delete(directory, recursive: true);
+}
 Check(TaskNoticeQueue.ShouldShowOverlay(false, false) && TaskNoticeQueue.ShouldShowOverlay(false, true), "Cards show when no other app is fullscreen");
 Check(!TaskNoticeQueue.ShouldShowOverlay(true, false), "Cards are hidden during fullscreen unless the option is on");
 Check(TaskNoticeQueue.ShouldShowOverlay(true, true), "Cards can stay visible during fullscreen when the option is on");

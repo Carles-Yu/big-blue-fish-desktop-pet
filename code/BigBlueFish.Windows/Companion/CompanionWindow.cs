@@ -537,6 +537,7 @@ public partial class MainWindow
     private async void CompanionTick(object? sender, EventArgs e)
     {
         var now = DateTime.UtcNow;
+        ExpireTaskNoticeMute();
         if (quietHours.Expire()) { nextSpeech = now.Add(preferences.NextSpeechDelay(companionRandom)); SaveCompanion(); }
         var foreground = CompanionNative.GetForegroundWindow();
         if (CompanionNative.IsExternalForegroundCandidate(foreground))
@@ -769,11 +770,14 @@ public partial class MainWindow
         menu.Items.Add("天气", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionWeather).Task.Unwrap());
         menu.Items.Add("吐字测试", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionTest).Task.Unwrap());
         menu.Items.Add("待办", null, (_, _) => Dispatcher.Invoke(OpenTodoWindow));
+        menu.Items.Add("任务通知", null, (_, _) => Dispatcher.Invoke(OpenTaskNoticeInbox));
         menu.Items.Add("关闭桌宠", null, (_, _) => Dispatcher.Invoke(() => base.Close()));
-        string[] icons = ["\uE7F4", "\uE713", "\uE706", "\uE8F2", "\uE762", "\uE8BB"];
+        string[] icons = ["\uE7F4", "\uE713", "\uE706", "\uE8F2", "\uE762", "\uE91C", "\uE8BB"];
         for (int index = 0; index < menu.Items.Count; index++) menu.Items[index].Tag = icons[index];
         var quietItem = menu.Items.Add(quietHours.MenuLabel, null, (_, _) => Dispatcher.Invoke(ToggleQuietHours));
         quietItem.Tag = "\uE916";
+        var taskMuteItem = menu.Items.Add(TaskNoticeMuteLabel, null, (_, _) => Dispatcher.Invoke(ToggleTaskNoticeMute));
+        taskMuteItem.Tag = "\uE7ED";
         var quotaItem = new System.Windows.Forms.ToolStripMenuItem("额度查询") { Tag = "\uE9D9" };
         var codexQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Codex", null, (_, _) => Dispatcher.Invoke(OpenCodexQuota)) { Tag = CompanionBrand.Codex };
         var cursorQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Cursor", null, (_, _) => Dispatcher.Invoke(OpenCursorQuota)) { Tag = CompanionBrand.Cursor };
@@ -783,7 +787,11 @@ public partial class MainWindow
         quotaItem.DropDownItems.Add(geminiQuotaItem);
         menu.Items.Add(quotaItem);
         menu.PrepareQuotaMenu(quotaItem);
-        menu.Opening += (_, _) => quietItem.Text = quietHours.MenuLabel;
+        menu.Opening += (_, _) =>
+        {
+            quietItem.Text = quietHours.MenuLabel;
+            taskMuteItem.Text = TaskNoticeMuteLabel;
+        };
         using var sourceIcon = new System.Drawing.Icon(Path.Combine(AppContext.BaseDirectory, "BigBlueFish.ico"));
         notifyIcon = new CompanionTrayIcon
         {

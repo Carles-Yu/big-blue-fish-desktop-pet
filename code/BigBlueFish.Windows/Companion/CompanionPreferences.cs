@@ -45,6 +45,22 @@ internal sealed class CompanionPreferences
     public bool StopModelOnBattery { get; set; } = true;
     public bool HideOnFullscreen { get; set; } = true;
     public bool ShowTaskCardsOnFullscreen { get; set; }
+    public bool CursorTaskNotices { get; set; } = true;
+    public bool CodexTaskNotices { get; set; } = true;
+    public bool GeminiTaskNotices { get; set; } = true;
+    public bool McpTaskNotices { get; set; } = true;
+    public DateTimeOffset? TaskNoticeMuteUntilUtc { get; set; }
+
+    internal bool TaskNoticeEnabled(string tool) => tool switch
+    {
+        "Cursor" => CursorTaskNotices,
+        "Codex" => CodexTaskNotices,
+        "Gemini" => GeminiTaskNotices,
+        BigBlueFish.DesktopHooks.TaskNoticeStore.McpTool => McpTaskNotices,
+        _ => false
+    };
+
+    internal bool TaskNoticesMuted(DateTimeOffset now) => TaskNoticeMuteUntilUtc is { } until && until > now;
     // Todo sticky notes: appearance is the user's choice only, deliberately absent from MCP SettingNames.
     public bool TodoNotesVisible { get; set; } = true;
     public bool TodoNotesTopmost { get; set; } = true;

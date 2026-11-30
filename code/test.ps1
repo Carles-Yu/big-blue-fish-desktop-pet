@@ -54,6 +54,8 @@ try {
         & $sdk run --project "$PSScriptRoot/tests/DesktopHookVerification/DesktopHookVerification.csproj" -c Release "-p:OutputPath=$hookOut"
     }
 
+    Invoke-Runner '任务通知设置验证失败' @('--task-notice-preferences')
+
     if($Fast){return}
 
     if(Get-CimInstance Win32_Process -Filter "Name='BigBlueFish.exe' OR Name='VPet-Simulator.Windows.exe'"){throw '请先从托盘菜单退出桌宠，再执行实窗测试。'}

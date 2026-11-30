@@ -18,11 +18,12 @@ public partial class MainWindow
     private DesktopHookServer? desktopHookServer;
     private string? desktopHookEndpointPath;
     private string desktopHookStatus = "未启动";
-    private string cursorHookStatus = "未写入";
-    private string codexHookStatus = "未写入";
-    private string geminiHookStatus = "未写入";
+    private readonly Dictionary<string, string> desktopHookConfigs = new();
     private readonly TaskNoticeQueue taskNoticeQueue = new();
+    private TaskNoticeStore? taskNoticeStore;
     private CompanionTaskNoticeOverlay? taskNoticeOverlay;
+    private string taskNoticeError = "";
+    private event Action? TaskNoticesChanged;
 
     private void StartDesktopHookListener()
     {
@@ -61,21 +62,14 @@ public partial class MainWindow
                 pid = Environment.ProcessId
             }));
 
-            if (scriptSource != null)
-                InstallDesktopHookConfigs(scriptDest);
-            else
-            {
-                cursorHookStatus = "缺少钩子脚本，未改配置。";
-                codexHookStatus = cursorHookStatus;
-                geminiHookStatus = cursorHookStatus;
-            }
-
             desktopHookStatus = $"已在 127.0.0.1:{server.Port} 监听";
+            InstallDesktopHookConfigs(scriptSource != null ? scriptDest : null);
         }
         catch
         {
             StopDesktopHookListener();
             desktopHookStatus = "接收口未能启动";
+            UpdateTaskNoticeStore(_ => true);
         }
     }
 
@@ -96,31 +90,96 @@ public partial class MainWindow
     {
         if (taskNoticeOverlay != null || companionClosed)
             return;
-        taskNoticeOverlay = new CompanionTaskNoticeOverlay(taskNoticeQueue, () => preferences.ShowTaskCardsOnFullscreen);
+        taskNoticeOverlay = new CompanionTaskNoticeOverlay(taskNoticeQueue, () => preferences.ShowTaskCardsOnFullscreen,
+            DismissTaskNotice, OpenTaskNoticeInbox);
+        RefreshTaskNotices();
     }
 
     private void StopTaskNoticeOverlay()
     {
+        taskNoticeInbox?.Close();
         try { taskNoticeOverlay?.CloseOverlay(); } catch { }
         taskNoticeOverlay = null;
     }
 
     private void SyncTaskNoticeOverlay() => taskNoticeOverlay?.Sync();
 
-    private void EnqueueTaskNotice(string tool, string? projectName, string status)
+    private TaskNoticeStore OpenTaskNoticeStore() => taskNoticeStore ??= new TaskNoticeStore(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BigBlueFish", "task-notices", "notices.json"));
+
+    private bool UpdateTaskNoticeStore(Func<TaskNoticeStore, bool> change)
     {
-        if (companionClosed || exitAnimation)
-            return;
-        StartTaskNoticeOverlay();
-        taskNoticeQueue.Enqueue(tool, projectName, status);
+        bool changed;
+        try
+        {
+            changed = change(OpenTaskNoticeStore());
+            taskNoticeError = "";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            taskNoticeError = "无法读写任务通知历史，请检查本机目录权限。";
+            changed = false;
+        }
+        RefreshTaskNotices();
+        return changed;
+    }
+
+    private void RefreshTaskNotices()
+    {
+        taskNoticeQueue.Project(taskNoticeStore?.Items ?? [], preferences.TaskNoticeEnabled, TaskNoticesMuted);
         SyncTaskNoticeOverlay();
+        TaskNoticesChanged?.Invoke();
+    }
+
+    private bool TaskNoticesMuted => preferences.TaskNoticesMuted(DateTimeOffset.UtcNow);
+
+    private string TaskNoticeMuteLabel => TaskNoticesMuted
+        ? $"恢复任务提醒（静音至 {preferences.TaskNoticeMuteUntilUtc!.Value.ToLocalTime():HH:mm}）"
+        : "暂时静音任务提醒";
+
+    private void ToggleTaskNoticeMute()
+    {
+        preferences.TaskNoticeMuteUntilUtc = TaskNoticesMuted ? null : DateTimeOffset.UtcNow.AddHours(1);
+        SaveCompanion();
+        RefreshTaskNotices();
+    }
+
+    private void ExpireTaskNoticeMute()
+    {
+        if (preferences.TaskNoticeMuteUntilUtc == null || TaskNoticesMuted)
+            return;
+        preferences.TaskNoticeMuteUntilUtc = null;
+        SaveCompanion();
+        RefreshTaskNotices();
+    }
+
+    private void DismissTaskNotice(string id) => ReadTaskNotice(id, dismiss: true);
+
+    private void ReadTaskNotice(string id, bool dismiss) => UpdateTaskNoticeStore(store =>
+    {
+        store.MarkRead(id, dismiss);
+        return true;
+    });
+
+    private void MarkAllTaskNoticesRead() => UpdateTaskNoticeStore(store =>
+    {
+        store.MarkAllRead(taskNoticeOverlay?.IsVisible == true ? taskNoticeQueue.Visible.Select(item => item.Id) : []);
+        return true;
+    });
+
+    private bool EnqueueTaskNotice(string tool, string? projectName, string status, TaskNoticeSourceKind source,
+        TaskNoticeSessionKey? sessionKey = null)
+    {
+        if (companionClosed || exitAnimation || !preferences.TaskNoticeEnabled(tool))
+            return false;
+        return UpdateTaskNoticeStore(store => store.Enqueue(tool, projectName, status, source, sessionKey));
     }
 
     private void ShowDesktopHookReminder(DesktopHookReminder reminder)
     {
-        if (companionClosed || exitAnimation)
+        if (!EnqueueTaskNotice(DesktopHookParser.AppName(reminder.Source), reminder.ProjectName,
+            DesktopHookParser.ResultPhrase(reminder.Outcome), TaskNoticeSourceKind.OfficialHook, reminder.SessionKey) || TaskNoticesMuted)
             return;
-        EnqueueTaskNotice(DesktopHookParser.AppName(reminder.Source), reminder.ProjectName, DesktopHookParser.ResultPhrase(reminder.Outcome));
         notifyIcon?.ShowBalloonTip(
             10000,
             reminder.Title.Length > 63 ? reminder.Title[..63] : reminder.Title,
@@ -138,30 +197,29 @@ public partial class MainWindow
         }
     }
 
-    private void InstallDesktopHookConfigs(string scriptPath)
+    private void InstallDesktopHookConfigs(string? scriptPath)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        cursorHookStatus = MergeDesktopHookFile(
-            Path.Combine(profile, ".cursor", "hooks.json"),
-            scriptPath,
-            DesktopHookConfigInstaller.TryMergeCursor);
-        codexHookStatus = MergeDesktopHookFile(
-            Path.Combine(profile, ".codex", "hooks.json"),
-            scriptPath,
-            DesktopHookConfigInstaller.TryMergeCodex);
-        if (codexHookStatus is "已创建。" or "已更新。" or "已写入，无需改动。")
-            codexHookStatus += "需在 Codex 桌面 Settings → Hooks 中批准；尚未收到过事件。若批准后仍无事件，将标记为未接通，不会改用其他办法。";
-        geminiHookStatus = MergeDesktopHookFile(
-            Path.Combine(profile, ".gemini", "config", "hooks.json"),
-            scriptPath,
-            DesktopHookConfigInstaller.TryMergeGemini);
+        desktopHookConfigs["Cursor"] = MergeDesktopHookFile(
+            Path.Combine(profile, ".cursor", "hooks.json"), scriptPath, DesktopHookConfigInstaller.TryMergeCursor);
+        desktopHookConfigs["Codex"] = MergeDesktopHookFile(
+            Path.Combine(profile, ".codex", "hooks.json"), scriptPath, DesktopHookConfigInstaller.TryMergeCodex);
+        desktopHookConfigs["Gemini"] = MergeDesktopHookFile(
+            Path.Combine(profile, ".gemini", "config", "hooks.json"), scriptPath, DesktopHookConfigInstaller.TryMergeGemini);
+        UpdateTaskNoticeStore(store =>
+        {
+            store.SaveHookConfigs(desktopHookConfigs);
+            return true;
+        });
     }
 
     private static string MergeDesktopHookFile(
         string path,
-        string scriptPath,
+        string? scriptPath,
         TryMergeDesktopHook merge)
     {
+        if (scriptPath == null)
+            return "写入失败（缺少钩子脚本）。";
         try
         {
             var directory = Path.GetDirectoryName(path);
@@ -169,9 +227,9 @@ public partial class MainWindow
                 Directory.CreateDirectory(directory);
             var existing = File.Exists(path) ? File.ReadAllText(path) : null;
             if (!merge(existing, scriptPath, out var updated, out var status))
-                return "hooks.json 无法解析，已保持原文件。";
+                return "写入失败（hooks.json 无法解析，已保留原文件）。";
             if (status == "unchanged")
-                return "已写入，无需改动。";
+                return "无需改动。";
             WriteTextAtomic(path, updated);
             return status == "created" ? "已创建。" : "已更新。";
         }
@@ -186,24 +244,35 @@ public partial class MainWindow
         panel.Children.Add(new TextBlock { Text = "图形界面任务完成提醒", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6) });
         panel.Children.Add(new TextBlock
         {
-            Text =
-                "大肥鱼只接收本机当前用户、经官方钩子送来的任务结束事件，不会去看命令行窗口、日志或界面。接收口只绑在 127.0.0.1，令牌仅当前用户可读。" +
-                Environment.NewLine + Environment.NewLine +
-                "Gemini / Antigravity 可按官方路径区分桌面与命令行，并且只在完全空闲时提醒，命令行任务会丢弃。Cursor 与 Codex 的官方钩子还不能区分桌面和命令行，因此只要官方钩子报任务结束就会提醒，命令行里的任务也可能弹出。" +
-                Environment.NewLine + Environment.NewLine +
-                "任务结束提醒会在主显示器工作区左上角排成可堆积的小卡片，写明工具、项目和状态，最新的在最上面；点一张只消这一张，不会自动消失。同屏最多 8 张，更早的先收起，点掉前面的之后还会再出来。安静时段仍然出卡。MCP notify_task 也走同一条队列。任务状态不再写进鱼鱼身边的气泡，避免被后一条挤掉。" +
-                Environment.NewLine + Environment.NewLine +
-                "Codex 桌面需要在 Settings → Hooks 中批准后才会触发；若批准后仍没有事件，会标记为未接通，不会改用其他办法。" +
-                Environment.NewLine + Environment.NewLine +
-                "提醒文案会带上工具名、项目名，以及必要时的模型名，不会把对话原文放进卡片。动作按状态点播现成片段：做完用「工作状态-雀跃庆祝」，出错按 Id 点播「工作状态-垂头叹气冒汗」，取消用「点击回应-害羞惊讶」，结束了用「工作状态-清点归档」，被停下了用「点击回应-傲娇生气」。" +
-                Environment.NewLine + Environment.NewLine +
-                "接收口：" + desktopHookStatus + Environment.NewLine +
-                "Cursor：" + cursorHookStatus + Environment.NewLine +
-                "Codex：" + codexHookStatus + Environment.NewLine +
-                "Gemini：" + geminiHookStatus,
+            Text = "官方钩子通过本机接收口送来任务结束事件。Gemini / Antigravity 只接收已确认的桌面空闲事件。Cursor 和 Codex 的命令行任务也可能触发提醒。任务通知会保存在收件箱。",
             Foreground = Brushes.SlateGray,
             TextWrapping = TextWrapping.Wrap
         });
+        var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var inbox = new Button { Content = "打开收件箱", Margin = new Thickness(0, 0, 8, 6) };
+        inbox.Click += (_, _) => OpenTaskNoticeInbox();
+        var readAll = new Button { Content = "全部标为已读", Margin = new Thickness(0, 0, 8, 6) };
+        readAll.Click += (_, _) => MarkAllTaskNoticesRead();
+        var mute = new Button { ToolTip = "静音一小时，期间收到的任务仍会计入收件箱。", Margin = new Thickness(0, 0, 0, 6) };
+        mute.Click += (_, _) => ToggleTaskNoticeMute();
+        actions.Children.Add(inbox);
+        actions.Children.Add(readAll);
+        actions.Children.Add(mute);
+        panel.Children.Add(actions);
+
+        var tools = new WrapPanel();
+        AddToolToggle("Cursor", preferences.CursorTaskNotices, value => preferences.CursorTaskNotices = value);
+        AddToolToggle("Codex", preferences.CodexTaskNotices, value => preferences.CodexTaskNotices = value);
+        AddToolToggle("Gemini", preferences.GeminiTaskNotices, value => preferences.GeminiTaskNotices = value);
+        var mcpToggle = AddToolToggle("MCP notify_task", preferences.McpTaskNotices, value => preferences.McpTaskNotices = value);
+#if COMPANION_SAFE
+        mcpToggle.IsEnabled = false;
+        mcpToggle.Opacity = .55;
+        ToolTipService.SetShowOnDisabled(mcpToggle, true);
+        mcpToggle.ToolTip = "此版本不提供 MCP。";
+#endif
+        panel.Children.Add(tools);
+
         var fullscreenCards = new CheckBox
         {
             Content = "其他应用全屏时显示通知卡片",
@@ -217,6 +286,47 @@ public partial class MainWindow
             SyncTaskNoticeOverlay();
         };
         panel.Children.Add(fullscreenCards);
+        var connection = new TextBlock { Margin = new Thickness(0, 8, 0, 0), Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap };
+        panel.Children.Add(connection);
+        connection.Loaded += (_, _) =>
+        {
+            TaskNoticesChanged += Refresh;
+            Refresh();
+        };
+        connection.Unloaded += (_, _) => TaskNoticesChanged -= Refresh;
+
+        CheckBox AddToolToggle(string label, bool enabled, Action<bool> set)
+        {
+            var toggle = new CheckBox { Content = label, IsChecked = enabled, Margin = new Thickness(0, 6, 14, 0) };
+            toggle.Click += (_, _) =>
+            {
+                set(toggle.IsChecked == true);
+                SaveCompanion();
+                RefreshTaskNotices();
+            };
+            tools.Children.Add(toggle);
+            return toggle;
+        }
+
+        void Refresh()
+        {
+            mute.Content = TaskNoticeMuteLabel;
+            readAll.IsEnabled = taskNoticeStore?.Items.Any(item => !item.Read) == true;
+            string[] officialTools = ["Cursor", "Codex", "Gemini"];
+            var lines = new List<string> { "接收口 · " + desktopHookStatus, "配置" };
+            foreach (var tool in officialTools)
+                lines.Add($"  {tool} · {desktopHookConfigs.GetValueOrDefault(tool) ?? taskNoticeStore?.HookConfig(tool) ?? "尚未写入"}");
+            lines.Add("  Codex 桌面需在 Settings → Hooks 中批准。");
+            lines.Add("事件");
+            foreach (var tool in officialTools)
+                lines.Add($"  {tool} · {EventStatus(tool)}");
+            lines.Add($"  MCP notify_task · {EventStatus(TaskNoticeStore.McpTool)}");
+            if (!string.IsNullOrEmpty(taskNoticeError))
+                lines.Add(taskNoticeError);
+            connection.Text = string.Join(Environment.NewLine, lines);
+        }
+
+        string EventStatus(string tool) => taskNoticeStore?.EventStatus(tool) ?? "尚未收到过事件";
     }
 
     private delegate bool TryMergeDesktopHook(string? existingJson, string scriptPath, out string updatedJson, out string status);
