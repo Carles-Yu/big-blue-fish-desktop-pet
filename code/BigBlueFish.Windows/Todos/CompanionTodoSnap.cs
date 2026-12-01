@@ -12,6 +12,10 @@ internal static class CompanionTodoSnap
     public const double Margin = 12;
     // Task-notice overlay sits at work-area left + 16 and is 276 wide (260 card + 16 chrome).
     public const double NoticeLeftReserve = 292;
+    // Card margin 8*2 and vertical padding 11+12; used when a hidden window has no reliable ActualHeight.
+    public const double CardMarginY = 16;
+    public const double CardPaddingY = 23;
+    public const double MinimumHeight = 48;
     private const double ColumnAlignEpsilon = 1;
 
     public readonly record struct NoteBox(double Left, double Top, double Width, double Height)
@@ -91,7 +95,7 @@ internal static class CompanionTodoSnap
     public static (double Left, double Top) PlaceNote(double width, double height, ScreenBox workArea, IReadOnlyList<NoteBox> visibleNotes)
     {
         if (width <= 0) width = 1;
-        if (height <= 0) height = 1;
+        if (height < MinimumHeight) height = MinimumHeight;
 
         double defaultLeft = workArea.Right - width - Margin;
         double topStart = workArea.Top + Margin;
@@ -108,6 +112,45 @@ internal static class CompanionTodoSnap
                 return (colLeft, top);
         }
         return (defaultLeft, topStart);
+    }
+
+
+    public readonly record struct LayoutItem(string Id, double? Left, double? Top, double Width, double Height, bool OnDesktop);
+
+    public readonly record struct Placement(string Id, double Left, double Top);
+
+    public static bool HasPosition(double? left, double? top) =>
+        left is double l && top is double t && double.IsFinite(l) && double.IsFinite(t);
+
+    public static double FallbackHeight(double fontSize, bool hasProject)
+    {
+        fontSize = Math.Clamp(fontSize, 12, 32);
+        double height = CardMarginY + CardPaddingY + fontSize * 1.4;
+        if (hasProject) height += fontSize * 0.8 + 3;
+        return Math.Max(MinimumHeight, height);
+    }
+
+    // Two-pass placement used by refresh and "排回右侧": keep existing on-desktop positions as
+    // obstacles first, then place only currently visible notes that still have no position.
+    // Notes with OnDesktop=false are never assigned a position, regardless of list order.
+    public static IReadOnlyList<Placement> PlaceUnpositioned(IReadOnlyList<LayoutItem> itemsInOrder, ScreenBox workArea)
+    {
+        var occupancy = new List<NoteBox>();
+        foreach (var item in itemsInOrder)
+        {
+            if (!item.OnDesktop || !HasPosition(item.Left, item.Top)) continue;
+            occupancy.Add(new NoteBox(item.Left!.Value, item.Top!.Value, item.Width, item.Height));
+        }
+
+        var placed = new List<Placement>();
+        foreach (var item in itemsInOrder)
+        {
+            if (!item.OnDesktop || HasPosition(item.Left, item.Top)) continue;
+            var pos = PlaceNote(item.Width, item.Height, workArea, occupancy);
+            occupancy.Add(new NoteBox(pos.Left, pos.Top, Math.Max(item.Width, 1), Math.Max(item.Height, MinimumHeight)));
+            placed.Add(new Placement(item.Id, pos.Left, pos.Top));
+        }
+        return placed;
     }
 
     public static double? FindExistingRightColumnLeft(IReadOnlyList<NoteBox> visibleNotes, ScreenBox workArea, double width)

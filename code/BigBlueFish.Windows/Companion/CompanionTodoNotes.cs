@@ -74,18 +74,20 @@ public partial class MainWindow : ICompanionTodoSnapHost
             todoNotes.Remove(gone);
         }
         bool show = TodoNotesShouldShow(CompanionNative.IsFullscreen());
+        bool desktopOn = preferences.TodoNotesVisible;
         todoNotesShown = show;
         foreach (var item in todoStore.Items)
         {
-            if (!TodoStore.ShouldShowOnDesktop(item))
+            if (TodoStore.ShouldShowOnDesktop(item, desktopOn)) continue;
+            if (todoNotes.TryGetValue(item.Id, out var hidden))
             {
-                if (todoNotes.TryGetValue(item.Id, out var hidden))
-                {
-                    try { hidden.Close(); } catch { }
-                    todoNotes.Remove(item.Id);
-                }
-                continue;
+                try { hidden.Close(); } catch { }
+                todoNotes.Remove(item.Id);
             }
+        }
+        foreach (var item in todoStore.Items)
+        {
+            if (!TodoStore.ShouldShowOnDesktop(item, desktopOn)) continue;
             if (!todoNotes.TryGetValue(item.Id, out var note))
             {
                 note = new CompanionTodoNote(todoStore, item, look, ReportTodoProblem, HideAllTodoNotes);
@@ -93,7 +95,33 @@ public partial class MainWindow : ICompanionTodoSnapHost
             }
             else note.Update(item, look);
             note.SnapHost = this;
-            PlaceTodoNote(note, item);
+            if (CompanionTodoSnap.HasPosition(item.Left, item.Top))
+                ClampTodoNote(note, item);
+        }
+        var area = PrimaryWorkAreaLogical();
+        var layout = new List<CompanionTodoSnap.LayoutItem>();
+        foreach (var item in todoStore.Items)
+        {
+            if (!TodoStore.ShouldShowOnDesktop(item, desktopOn))
+            {
+                layout.Add(new CompanionTodoSnap.LayoutItem(item.Id, item.Left, item.Top, 0, 0, false));
+                continue;
+            }
+            var note = todoNotes[item.Id];
+            double width = note.ActualWidth >= 1 ? note.ActualWidth : CompanionTodoNote.WidthFor(preferences.TodoNotesFontSize);
+            layout.Add(new CompanionTodoSnap.LayoutItem(item.Id, item.Left, item.Top, width, note.MeasurePlacementHeight(), true));
+        }
+        foreach (var placed in CompanionTodoSnap.PlaceUnpositioned(layout, ToScreenBox(area)))
+        {
+            if (!todoNotes.TryGetValue(placed.Id, out var note)) continue;
+            note.Left = placed.Left;
+            note.Top = placed.Top;
+            try { todoStore.SetPosition(placed.Id, placed.Left, placed.Top); }
+            catch (Exception error) when (error is System.IO.IOException or ArgumentException) { }
+        }
+        foreach (var item in todoStore.Items)
+        {
+            if (!todoNotes.TryGetValue(item.Id, out var note)) continue;
             if (show && !note.IsVisible) note.Show();
             else if (!show && note.IsVisible) note.Hide();
             if (show) note.Topmost = look.Topmost;
@@ -114,27 +142,14 @@ public partial class MainWindow : ICompanionTodoSnapHost
         }
     }
 
-    private void PlaceTodoNote(CompanionTodoNote note, TodoItem item)
+    private void ClampTodoNote(CompanionTodoNote note, TodoItem item)
     {
         var virtualScreen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
         double width = CompanionTodoNote.WidthFor(preferences.TodoNotesFontSize);
-        if (item.Left is double left && item.Top is double top && double.IsFinite(left) && double.IsFinite(top))
-        {
-            // Keep a remembered note reachable if a monitor was removed.
-            note.Left = Math.Clamp(left, virtualScreen.Left - width + 60, virtualScreen.Right - 60);
-            note.Top = Math.Clamp(top, virtualScreen.Top, virtualScreen.Bottom - 40);
-            return;
-        }
-        // New notes land on the right of the primary work area, avoiding visible notes and the left-top task cards.
-        var area = PrimaryWorkAreaLogical();
-        double height = note.MeasuredHeight;
-        var others = PlacedDesktopBoxes(item.Id);
-        var pos = CompanionTodoSnap.PlaceNote(width, height, ToScreenBox(area), others);
-        note.Left = pos.Left;
-        note.Top = pos.Top;
-        try { todoStore!.SetPosition(item.Id, note.Left, note.Top); }
-        catch (Exception error) when (error is System.IO.IOException or ArgumentException) { }
+        // Keep a remembered note reachable if a monitor was removed.
+        note.Left = Math.Clamp(item.Left!.Value, virtualScreen.Left - width + 60, virtualScreen.Right - 60);
+        note.Top = Math.Clamp(item.Top!.Value, virtualScreen.Top, virtualScreen.Bottom - 40);
     }
 
     void ICompanionTodoSnapHost.WhileDragging(CompanionTodoNote note, double left, double top, double width, double height, bool alt, out double snappedLeft, out double snappedTop)
@@ -155,21 +170,6 @@ public partial class MainWindow : ICompanionTodoSnapHost
 
     void ICompanionTodoSnapHost.EndDrag(CompanionTodoNote note) => snapGuides?.HideGuides();
 
-    private List<CompanionTodoSnap.NoteBox> PlacedDesktopBoxes(string? exceptId)
-    {
-        var list = new List<CompanionTodoSnap.NoteBox>();
-        if (todoStore == null) return list;
-        foreach (var item in todoStore.Items)
-        {
-            if (exceptId != null && item.Id == exceptId) continue;
-            if (!TodoStore.ShouldShowOnDesktop(item)) continue;
-            if (item.Left is not double || item.Top is not double) continue;
-            if (!todoNotes.TryGetValue(item.Id, out var n)) continue;
-            list.Add(BoxOf(n));
-        }
-        return list;
-    }
-
     private List<CompanionTodoSnap.NoteBox> VisibleSnapTargets(CompanionTodoNote except, CompanionTodoSnap.ScreenBox work)
     {
         var list = new List<CompanionTodoSnap.NoteBox>();
@@ -177,7 +177,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
         foreach (var item in todoStore.Items)
         {
             if (item.Id == except.TodoId) continue;
-            if (!TodoStore.ShouldShowOnDesktop(item)) continue;
+            if (!TodoStore.ShouldShowOnDesktop(item, preferences.TodoNotesVisible)) continue;
             if (!todoNotes.TryGetValue(item.Id, out var n) || !n.IsVisible) continue;
             var box = BoxOf(n);
             if (CompanionTodoSnap.IsOnScreen(box, work))
@@ -186,10 +186,10 @@ public partial class MainWindow : ICompanionTodoSnapHost
         return list;
     }
 
-    private static CompanionTodoSnap.NoteBox BoxOf(CompanionTodoNote note)
+    private CompanionTodoSnap.NoteBox BoxOf(CompanionTodoNote note)
     {
-        double width = note.ActualWidth > 0 ? note.ActualWidth : note.Width;
-        double height = note.ActualHeight > 0 ? note.ActualHeight : note.MeasuredHeight;
+        double width = note.ActualWidth >= 1 ? note.ActualWidth : (note.Width > 0 ? note.Width : CompanionTodoNote.WidthFor(preferences.TodoNotesFontSize));
+        double height = note.MeasurePlacementHeight();
         return new CompanionTodoSnap.NoteBox(note.Left, note.Top, width, height);
     }
 

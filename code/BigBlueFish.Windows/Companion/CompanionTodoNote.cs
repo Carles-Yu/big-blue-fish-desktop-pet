@@ -57,13 +57,21 @@ internal sealed class CompanionTodoNote : Window
 
     internal static double WidthFor(double fontSize) => Math.Round(BaseWidth * Math.Clamp(fontSize, 12, 32) / 18);
 
-    internal double MeasuredHeight
+    internal double MeasurePlacementHeight()
     {
-        get
+        double width = Width > 0 ? Width : WidthFor(appearance.FontSize);
+        UpdateLayout();
+        if (double.IsFinite(ActualHeight) && ActualHeight >= CompanionTodoSnap.MinimumHeight)
+            return ActualHeight;
+        if (Content is UIElement content)
         {
-            UpdateLayout();
-            return ActualHeight > 0 ? ActualHeight : 1;
+            content.Measure(new Size(width, double.PositiveInfinity));
+            double desired = content.DesiredSize.Height;
+            if (double.IsFinite(desired) && desired >= CompanionTodoSnap.MinimumHeight)
+                return desired;
         }
+        bool hasProject = item.Kind != TodoStore.MemoKind && !string.IsNullOrWhiteSpace(item.Project);
+        return CompanionTodoSnap.FallbackHeight(appearance.FontSize, hasProject);
     }
 
     internal void Update(TodoItem latest, TodoNoteAppearance look)

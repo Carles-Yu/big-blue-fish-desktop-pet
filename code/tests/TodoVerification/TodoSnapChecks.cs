@@ -139,6 +139,64 @@ internal static class TodoSnapChecks
         Check(!memo.ShowProject && !memo.ShowSource && !memo.ShowBody && !memo.ShowDue,
             "A collapsed memo does not show a project line; source and body stay with the details");
 
+        var plainFallback = CompanionTodoSnap.FallbackHeight(18, false);
+        var projectFallback = CompanionTodoSnap.FallbackHeight(18, true);
+        Check(plainFallback >= CompanionTodoSnap.MinimumHeight && plainFallback > 1,
+            "Fallback height is a realistic card minimum, not 1px");
+        Check(projectFallback > plainFallback, "A project line increases the fallback height");
+
+        // Refresh / "排回右侧" flow: master switch off means nothing is OnDesktop.
+        // After ResetPositions clears Left/Top, no positions are written back.
+        var hiddenAfterReset = new[]
+        {
+            new CompanionTodoSnap.LayoutItem("td-a", null, null, nw, nh, false),
+            new CompanionTodoSnap.LayoutItem("td-b", null, null, nw, nh, false),
+            new CompanionTodoSnap.LayoutItem("td-done", null, null, nw, nh, false)
+        };
+        var nonePlaced = CompanionTodoSnap.PlaceUnpositioned(hiddenAfterReset, tall);
+        Check(nonePlaced.Count == 0, "Turning the master switch off and rearranging writes no positions");
+
+        // Completed or dismissed notes stay empty; only currently visible notes are placed, in Items order.
+        var mixedReset = new[]
+        {
+            new CompanionTodoSnap.LayoutItem("td-done", null, null, nw, nh, false),
+            new CompanionTodoSnap.LayoutItem("td-open-1", null, null, nw, nh, true),
+            new CompanionTodoSnap.LayoutItem("td-dismissed", null, null, nw, nh, false),
+            new CompanionTodoSnap.LayoutItem("td-open-2", null, null, nw, nh, true)
+        };
+        var visiblePlaced = CompanionTodoSnap.PlaceUnpositioned(mixedReset, tall);
+        Check(visiblePlaced.Count == 2 && visiblePlaced[0].Id == "td-open-1" && visiblePlaced[1].Id == "td-open-2",
+            "Rearrange only assigns positions to notes that should currently appear on the desktop");
+        Check(visiblePlaced[0].Left == 800 - nw - 12 && visiblePlaced[0].Top == 12, "First visible note after reset goes to the top-right");
+        Check(visiblePlaced[1].Left == visiblePlaced[0].Left && visiblePlaced[1].Top == 12 + nh + 12,
+            "Second visible note stacks in the same column with a 12px gap");
+
+        // A new unpositioned note listed before an older note that already has a position
+        // must still avoid the older note — occupancy is collected first, independent of order.
+        double oldLeft = 800 - nw - 12, oldTop = 12;
+        var newBeforeOld = new[]
+        {
+            new CompanionTodoSnap.LayoutItem("td-new", null, null, nw, nh, true),
+            new CompanionTodoSnap.LayoutItem("td-old", oldLeft, oldTop, nw, nh, true)
+        };
+        var avoided = CompanionTodoSnap.PlaceUnpositioned(newBeforeOld, tall);
+        Check(avoided.Count == 1 && avoided[0].Id == "td-new", "Only the unpositioned note is newly placed");
+        Check(avoided[0].Left == oldLeft && avoided[0].Top == oldTop + nh + 12,
+            "A new note earlier in Items still avoids an already-positioned note later in the list");
+        var newBox = new CompanionTodoSnap.NoteBox(avoided[0].Left, avoided[0].Top, nw, nh);
+        var oldBox = new CompanionTodoSnap.NoteBox(oldLeft, oldTop, nw, nh);
+        Check(newBox.Bottom <= oldBox.Top || newBox.Top >= oldBox.Bottom || newBox.Right <= oldBox.Left || newBox.Left >= oldBox.Right,
+            "The new note does not overlap the already-positioned older note");
+
+        var oldBeforeNew = new[]
+        {
+            new CompanionTodoSnap.LayoutItem("td-old", oldLeft, oldTop, nw, nh, true),
+            new CompanionTodoSnap.LayoutItem("td-new", null, null, nw, nh, true)
+        };
+        var avoidedSame = CompanionTodoSnap.PlaceUnpositioned(oldBeforeNew, tall);
+        Check(avoidedSame.Single().Left == avoided[0].Left && avoidedSame.Single().Top == avoided[0].Top,
+            "Avoidance does not depend on whether the existing note is listed first or last");
+
         return checks;
     }
 }
