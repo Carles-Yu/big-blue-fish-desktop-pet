@@ -221,6 +221,8 @@ try
     var reopenedDesk = new TodoStore(deskDir, china, () => now);
     Check(reopenedDesk.Find(pinnedNote.Id).Pinned && reopenedDesk.Find(quietMemo.Id).DismissedFromDesktop, "Pin and dismiss survive restart");
 
+    checks += TodoSnapChecks.Run();
+
     Console.WriteLine($"Todo store: {checks} checks passed.");
 }
 finally

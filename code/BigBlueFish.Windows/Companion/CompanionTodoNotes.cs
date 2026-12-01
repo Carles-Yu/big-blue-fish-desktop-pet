@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -12,13 +13,14 @@ namespace BigBlueFish.Windows;
 
 // Phase-one todo sticky notes. Separate from the task-end notice cards (notify_task, left top, click to dismiss)
 // and from the memory database: the data lives in its own local file and survives restarts.
-public partial class MainWindow
+public partial class MainWindow : ICompanionTodoSnapHost
 {
     private TodoStore? todoStore;
     private string todoStoreError = "";
     private readonly Dictionary<string, CompanionTodoNote> todoNotes = new();
     private bool todoRefreshQueued;
     private bool? todoNotesShown;
+    private CompanionTodoSnapGuides? snapGuides;
 
     private void StartTodoNotes()
     {
@@ -38,6 +40,12 @@ public partial class MainWindow
 
     private void StopTodoNotes()
     {
+        snapGuides?.HideGuides();
+        if (snapGuides != null)
+        {
+            try { snapGuides.Close(); } catch { }
+            snapGuides = null;
+        }
         foreach (var note in todoNotes.Values.ToArray())
             try { note.Close(); } catch { }
         todoNotes.Clear();
@@ -84,6 +92,7 @@ public partial class MainWindow
                 todoNotes[item.Id] = note;
             }
             else note.Update(item, look);
+            note.SnapHost = this;
             PlaceTodoNote(note, item);
             if (show && !note.IsVisible) note.Show();
             else if (!show && note.IsVisible) note.Hide();
@@ -117,18 +126,98 @@ public partial class MainWindow
             note.Top = Math.Clamp(top, virtualScreen.Top, virtualScreen.Bottom - 40);
             return;
         }
-        // New notes land on the right of the primary work area, away from the left-top task cards, gently staggered.
-        var dpi = VisualTreeHelper.GetDpi(this);
-        Rect area = CompanionNative.TryGetPrimaryMonitorWorkArea(out var primary)
-            ? new Rect(primary.Left / dpi.DpiScaleX, primary.Top / dpi.DpiScaleY, (primary.Right - primary.Left) / dpi.DpiScaleX, (primary.Bottom - primary.Top) / dpi.DpiScaleY)
-            : SystemParameters.WorkArea;
-        int slot = Math.Max(0, todoStore!.Items.ToList().IndexOf(item)) % 24;
-        int column = slot / 8, row = slot % 8;
-        note.Left = Math.Max(area.Left, area.Right - width - 12 - column * 28 - row * 10);
-        note.Top = Math.Min(area.Top + 12 + row * 44 + column * 18, Math.Max(area.Top, area.Bottom - 120));
+        // New notes land on the right of the primary work area, avoiding visible notes and the left-top task cards.
+        var area = PrimaryWorkAreaLogical();
+        double height = note.MeasuredHeight;
+        var others = PlacedDesktopBoxes(item.Id);
+        var pos = CompanionTodoSnap.PlaceNote(width, height, ToScreenBox(area), others);
+        note.Left = pos.Left;
+        note.Top = pos.Top;
         try { todoStore!.SetPosition(item.Id, note.Left, note.Top); }
         catch (Exception error) when (error is System.IO.IOException or ArgumentException) { }
     }
+
+    void ICompanionTodoSnapHost.WhileDragging(CompanionTodoNote note, double left, double top, double width, double height, bool alt, out double snappedLeft, out double snappedTop)
+    {
+        var area = SnapWorkArea(note, left, top, width, height);
+        var work = ToScreenBox(area);
+        var targets = VisibleSnapTargets(note, work);
+        var result = CompanionTodoSnap.Snap(left, top, width, height, targets, work, alt);
+        snappedLeft = result.Left;
+        snappedTop = result.Top;
+        if (result.Guides.Count > 0)
+        {
+            snapGuides ??= new CompanionTodoSnapGuides();
+            snapGuides.ShowGuides(area, result.Guides);
+        }
+        else snapGuides?.HideGuides();
+    }
+
+    void ICompanionTodoSnapHost.EndDrag(CompanionTodoNote note) => snapGuides?.HideGuides();
+
+    private List<CompanionTodoSnap.NoteBox> PlacedDesktopBoxes(string? exceptId)
+    {
+        var list = new List<CompanionTodoSnap.NoteBox>();
+        if (todoStore == null) return list;
+        foreach (var item in todoStore.Items)
+        {
+            if (exceptId != null && item.Id == exceptId) continue;
+            if (!TodoStore.ShouldShowOnDesktop(item)) continue;
+            if (item.Left is not double || item.Top is not double) continue;
+            if (!todoNotes.TryGetValue(item.Id, out var n)) continue;
+            list.Add(BoxOf(n));
+        }
+        return list;
+    }
+
+    private List<CompanionTodoSnap.NoteBox> VisibleSnapTargets(CompanionTodoNote except, CompanionTodoSnap.ScreenBox work)
+    {
+        var list = new List<CompanionTodoSnap.NoteBox>();
+        if (todoStore == null) return list;
+        foreach (var item in todoStore.Items)
+        {
+            if (item.Id == except.TodoId) continue;
+            if (!TodoStore.ShouldShowOnDesktop(item)) continue;
+            if (!todoNotes.TryGetValue(item.Id, out var n) || !n.IsVisible) continue;
+            var box = BoxOf(n);
+            if (CompanionTodoSnap.IsOnScreen(box, work))
+                list.Add(box);
+        }
+        return list;
+    }
+
+    private static CompanionTodoSnap.NoteBox BoxOf(CompanionTodoNote note)
+    {
+        double width = note.ActualWidth > 0 ? note.ActualWidth : note.Width;
+        double height = note.ActualHeight > 0 ? note.ActualHeight : note.MeasuredHeight;
+        return new CompanionTodoSnap.NoteBox(note.Left, note.Top, width, height);
+    }
+
+    private Rect PrimaryWorkAreaLogical()
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        return CompanionNative.TryGetPrimaryMonitorWorkArea(out var primary)
+            ? LogicalWorkArea(primary, dpi)
+            : SystemParameters.WorkArea;
+    }
+
+    private Rect SnapWorkArea(CompanionTodoNote note, double left, double top, double width, double height)
+    {
+        var dpi = VisualTreeHelper.GetDpi(note);
+        int px = (int)Math.Round((left + width / 2) * dpi.DpiScaleX);
+        int py = (int)Math.Round((top + height / 2) * dpi.DpiScaleY);
+        if (CompanionNative.TryGetMonitorWorkAreaFromPoint(px, py, out var work)
+            || CompanionNative.TryGetMonitorWorkAreaFromWindow(new WindowInteropHelper(note).Handle, out work))
+            return LogicalWorkArea(work, dpi);
+        return PrimaryWorkAreaLogical();
+    }
+
+    private static Rect LogicalWorkArea(CompanionNative.Rect pixels, DpiScale dpi) =>
+        new(pixels.Left / dpi.DpiScaleX, pixels.Top / dpi.DpiScaleY,
+            (pixels.Right - pixels.Left) / dpi.DpiScaleX, (pixels.Bottom - pixels.Top) / dpi.DpiScaleY);
+
+    private static CompanionTodoSnap.ScreenBox ToScreenBox(Rect area) =>
+        new(area.Left, area.Top, area.Width, area.Height);
 
     private void LocateTodoNote(string id)
     {

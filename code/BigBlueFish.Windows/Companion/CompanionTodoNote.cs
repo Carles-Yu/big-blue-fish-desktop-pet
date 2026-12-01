@@ -32,8 +32,11 @@ internal sealed class CompanionTodoNote : Window
     private string? renderedKey;
     private Border? cardBorder;
     private System.Windows.Threading.DispatcherTimer? locateTimer;
+    private bool dragging;
+    private double dragOffsetX, dragOffsetY;
 
     internal string TodoId => item.Id;
+    internal ICompanionTodoSnapHost? SnapHost { get; set; }
 
     internal CompanionTodoNote(TodoStore store, TodoItem item, TodoNoteAppearance appearance, Action<string> report, Action hideAll)
     {
@@ -53,6 +56,15 @@ internal sealed class CompanionTodoNote : Window
     }
 
     internal static double WidthFor(double fontSize) => Math.Round(BaseWidth * Math.Clamp(fontSize, 12, 32) / 18);
+
+    internal double MeasuredHeight
+    {
+        get
+        {
+            UpdateLayout();
+            return ActualHeight > 0 ? ActualHeight : 1;
+        }
+    }
 
     internal void Update(TodoItem latest, TodoNoteAppearance look)
     {
@@ -119,11 +131,19 @@ internal sealed class CompanionTodoNote : Window
         });
         body.Children.Add(header);
 
+        if (!isMemo && !string.IsNullOrWhiteSpace(item.Project))
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = item.Project, FontSize = size * .8, Foreground = ink, Opacity = .78,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(size * 1.2 + 8, 3, 0, 0)
+            });
+        }
+
         if (!item.Collapsed)
         {
             var meta = new[]
             {
-                item.Project,
                 store.DueDisplay(item.Due) is { } due ? "截止 " + due : null,
                 item.Source is { } source ? "来自 " + source : null
             }.Where(s => !string.IsNullOrEmpty(s)).ToArray();
@@ -171,13 +191,11 @@ internal sealed class CompanionTodoNote : Window
             Effect = new DropShadowEffect { Color = Blue, BlurRadius = 12, ShadowDepth = 1, Direction = 270, Opacity = .16 },
             ContextMenu = Menu()
         };
-        // Drag from anywhere that is not a checkbox or the fold arrow; those mark their own clicks handled.
-        card.MouseLeftButtonDown += (_, e) =>
-        {
-            if (e.ButtonState != MouseButtonState.Pressed) return;
-            try { DragMove(); } catch (InvalidOperationException) { return; }
-            Run(() => store.SetPosition(item.Id, Left, Top));
-        };
+        // Custom drag so snap can run on the path without fighting DragMove, and without activating the window.
+        card.MouseLeftButtonDown += OnCardMouseLeftButtonDown;
+        card.MouseMove += OnCardMouseMove;
+        card.MouseLeftButtonUp += OnCardMouseLeftButtonUp;
+        card.LostMouseCapture += OnCardLostMouseCapture;
         cardBorder = card;
         Content = card;
     }
@@ -199,6 +217,61 @@ internal sealed class CompanionTodoNote : Window
             }
         };
         locateTimer.Start();
+    }
+
+    private void OnCardMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        if (!TryCursorLogical(out var x, out var y)) return;
+        dragOffsetX = x - Left;
+        dragOffsetY = y - Top;
+        dragging = true;
+        ((UIElement)sender).CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnCardMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!dragging) return;
+        MoveDraggedNote();
+    }
+
+    private void OnCardMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => FinishDrag((UIElement)sender);
+
+    private void OnCardLostMouseCapture(object sender, MouseEventArgs e) => FinishDrag(null);
+
+    private void MoveDraggedNote()
+    {
+        if (!TryCursorLogical(out var x, out var y)) return;
+        double rawLeft = x - dragOffsetX;
+        double rawTop = y - dragOffsetY;
+        double width = ActualWidth > 0 ? ActualWidth : Width;
+        double height = ActualHeight > 0 ? ActualHeight : 1;
+        bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+        double left = rawLeft, top = rawTop;
+        SnapHost?.WhileDragging(this, rawLeft, rawTop, width, height, alt, out left, out top);
+        Left = left;
+        Top = top;
+    }
+
+    private void FinishDrag(UIElement? captor)
+    {
+        if (!dragging) return;
+        dragging = false;
+        if (captor != null && captor.IsMouseCaptured)
+            captor.ReleaseMouseCapture();
+        SnapHost?.EndDrag(this);
+        Run(() => store.SetPosition(item.Id, Left, Top));
+    }
+
+    private bool TryCursorLogical(out double x, out double y)
+    {
+        x = y = 0;
+        if (!CompanionNative.GetCursorPos(out var point)) return false;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        x = point.X / dpi.DpiScaleX;
+        y = point.Y / dpi.DpiScaleY;
+        return true;
     }
 
     private CheckBox Box(bool value, string name, Action<bool> change)
