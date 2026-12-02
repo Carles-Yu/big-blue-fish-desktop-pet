@@ -21,21 +21,26 @@ public partial class MainWindow : ICompanionTodoSnapHost
     private bool todoRefreshQueued;
     private bool? todoNotesShown;
     private CompanionTodoSnapGuides? snapGuides;
+    private CompanionTodoInbox? todoInbox;
 
     private void StartTodoNotes()
     {
-        if (todoStore != null || companionClosed) return;
-        try
+        if (companionClosed) return;
+        if (todoStore == null)
         {
-            todoStore = new TodoStore(TodoStore.DefaultDirectory());
-            todoStore.Changed += QueueTodoRefresh;
-        }
-        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
-        {
-            todoStoreError = "便签数据目录无法使用：" + error.Message;
-            return;
+            try
+            {
+                todoStore = new TodoStore(TodoStore.DefaultDirectory());
+                todoStore.Changed += QueueTodoRefresh;
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+            {
+                todoStoreError = "便签数据目录无法使用：" + error.Message;
+                return;
+            }
         }
         RefreshTodoNotes();
+        StartTodoInbox();
     }
 
     private void StopTodoNotes()
@@ -49,6 +54,11 @@ public partial class MainWindow : ICompanionTodoSnapHost
         foreach (var note in todoNotes.Values.ToArray())
             try { note.Close(); } catch { }
         todoNotes.Clear();
+        if (todoInbox != null)
+        {
+            try { todoInbox.CloseInbox(); } catch { }
+            todoInbox = null;
+        }
     }
 
     private void QueueTodoRefresh()
@@ -56,7 +66,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
         if (todoRefreshQueued) return;
         todoRefreshQueued = true;
         // Deferred so a note may finish its own click handler before it is re-rendered or closed.
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { todoRefreshQueued = false; RefreshTodoNotes(); });
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { todoRefreshQueued = false; RefreshTodoNotes(); todoInbox?.Sync(); });
     }
 
     private TodoNoteAppearance TodoAppearance => new(preferences.TodoNotesTopmost, preferences.TodoNotesOpacity, preferences.TodoNotesFontSize);
@@ -126,11 +136,24 @@ public partial class MainWindow : ICompanionTodoSnapHost
             else if (!show && note.IsVisible) note.Hide();
             if (show) note.Topmost = look.Topmost;
         }
+        todoInbox?.Sync();
     }
+
+    private void StartTodoInbox()
+    {
+        if (todoStore == null || companionClosed || todoInbox != null) return;
+        todoInbox = new CompanionTodoInbox(
+            todoStore, preferences, ReportTodoProblem, OpenTodoWindow, SaveCompanion,
+            PrimaryWorkAreaLogical, VisibleDesktopNoteBoxes, TodoInboxShouldShow);
+        todoInbox.Sync();
+    }
+
+    private bool TodoInboxShouldShow(bool fullscreen) => !fullscreen || preferences.TodoNotesShowOnFullscreen;
 
     // Per-tick check: only flips visibility, never rebuilds note content.
     private void SyncTodoNoteVisibility(bool fullscreen)
     {
+        todoInbox?.SyncVisibility(fullscreen);
         if (todoStore == null || todoNotes.Count == 0) return;
         bool show = TodoNotesShouldShow(fullscreen);
         if (todoNotesShown == show) return;
@@ -191,6 +214,19 @@ public partial class MainWindow : ICompanionTodoSnapHost
         double width = note.ActualWidth >= 1 ? note.ActualWidth : (note.Width > 0 ? note.Width : CompanionTodoNote.WidthFor(preferences.TodoNotesFontSize));
         double height = note.MeasurePlacementHeight();
         return new CompanionTodoSnap.NoteBox(note.Left, note.Top, width, height);
+    }
+
+    private IReadOnlyList<CompanionTodoSnap.NoteBox> VisibleDesktopNoteBoxes()
+    {
+        var list = new List<CompanionTodoSnap.NoteBox>();
+        if (todoStore == null) return list;
+        foreach (var item in todoStore.Items)
+        {
+            if (!TodoStore.ShouldShowOnDesktop(item, preferences.TodoNotesVisible)) continue;
+            if (!todoNotes.TryGetValue(item.Id, out var note) || !note.IsVisible) continue;
+            list.Add(BoxOf(note));
+        }
+        return list;
     }
 
     private Rect PrimaryWorkAreaLogical()

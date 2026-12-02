@@ -222,6 +222,7 @@ try
     Check(reopenedDesk.Find(pinnedNote.Id).Pinned && reopenedDesk.Find(quietMemo.Id).DismissedFromDesktop, "Pin and dismiss survive restart");
 
     checks += TodoSnapChecks.Run();
+    checks += TodoInboxChecks.Run();
 
     Console.WriteLine($"Todo store: {checks} checks passed.");
 }

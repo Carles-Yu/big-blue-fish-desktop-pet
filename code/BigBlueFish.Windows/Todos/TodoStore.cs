@@ -251,6 +251,48 @@ public sealed class TodoStore
         return true;
     }
 
+
+    public const string OtherInboxGroupName = "其他";
+
+    public readonly record struct TodoInboxGroup(string Name, IReadOnlyList<TodoItem> Items, bool IsOther);
+
+    // Membership for the glance inbox. Independent of the master desktop-notes switch,
+    // of Collapsed, and of whether the item would currently be visible on screen.
+    public static bool IsTuckedOpenTodo(TodoItem item) =>
+        item.Kind == DefaultKind && !item.Completed && item.DismissedFromDesktop && !item.Pinned;
+
+    public static int CountTuckedOpenTodos(IEnumerable<TodoItem> items) => items.Count(IsTuckedOpenTodo);
+
+    public static IReadOnlyList<TodoInboxGroup> GroupTuckedOpenTodos(IEnumerable<TodoItem> items)
+    {
+        var named = new Dictionary<string, List<TodoItem>>(StringComparer.CurrentCulture);
+        var other = new List<TodoItem>();
+        foreach (var item in items)
+        {
+            if (!IsTuckedOpenTodo(item)) continue;
+            var name = item.Project?.Trim();
+            if (string.IsNullOrEmpty(name))
+            {
+                other.Add(item);
+                continue;
+            }
+            if (!named.TryGetValue(name, out var list))
+            {
+                list = new List<TodoItem>();
+                named[name] = list;
+            }
+            list.Add(item);
+        }
+
+        var groups = named
+            .OrderBy(entry => entry.Key, StringComparer.CurrentCulture)
+            .Select(entry => new TodoInboxGroup(entry.Key, entry.Value, false))
+            .ToList();
+        if (other.Count > 0)
+            groups.Add(new TodoInboxGroup(OtherInboxGroupName, other, true));
+        return groups;
+    }
+
     // ---- Desktop & chat operations ----
 
     private static readonly string[] MemoPrefixes = ["写进备忘录", "写进备忘", "加个备忘录", "加个备忘", "记进备忘录", "记个备忘", "帮我记一下", "记一下", "记下"];
