@@ -43,8 +43,7 @@ internal sealed class CompanionTodoInbox : Window
     private readonly HashSet<string> knownGroups = new(StringComparer.CurrentCulture);
 
     private bool expanded;
-    private bool dragging;
-    private bool dragMoved;
+    private TodoInboxPointer.Drag pointer;
     private double dragOffsetX, dragOffsetY;
     private int renderedCount = int.MinValue;
     private string? renderedKey;
@@ -245,7 +244,7 @@ internal sealed class CompanionTodoInbox : Window
         var header = new DockPanel { LastChildFill = true, Cursor = Cursors.Hand, Margin = new Thickness(0, 2, 0, 4) };
         header.MouseLeftButtonUp += (_, e) =>
         {
-            if (dragMoved) return;
+            if (TodoInboxPointer.IgnoreContentClick(pointer.Moved)) return;
             e.Handled = true;
             if (!collapsedGroups.Add(group.Name)) collapsedGroups.Remove(group.Name);
             renderedKey = null;
@@ -325,7 +324,7 @@ internal sealed class CompanionTodoInbox : Window
         };
         title.MouseLeftButtonUp += (_, e) =>
         {
-            if (dragMoved) return;
+            if (TodoInboxPointer.IgnoreContentClick(pointer.Moved)) return;
             e.Handled = true;
             RestoreToDesktop(itemId);
         };
@@ -358,7 +357,7 @@ internal sealed class CompanionTodoInbox : Window
             return;
         }
         if (!preferences.TodoNotesVisible)
-            report("请先打开「显示待办便签」，再把这条待办贴回桌面。");
+            report(TodoInboxPointer.RestoreHiddenByMasterSwitchMessage);
     }
 
     private void Collapse()
@@ -426,8 +425,7 @@ internal sealed class CompanionTodoInbox : Window
             if (e.OriginalSource is DependencyObject source && WalksToButtonOrBox(source, target))
                 return;
             if (!TryCursorLogical(out var x, out var y)) return;
-            dragging = true;
-            dragMoved = false;
+            pointer = TodoInboxPointer.Begin();
             dragOffsetX = x - Left;
             dragOffsetY = y - Top;
             target.CaptureMouse();
@@ -435,21 +433,23 @@ internal sealed class CompanionTodoInbox : Window
         };
         target.MouseMove += (_, e) =>
         {
-            if (!dragging) return;
+            if (!pointer.Active) return;
             if (!TryCursorLogical(out var x, out var y)) return;
             double left = x - dragOffsetX;
             double top = y - dragOffsetY;
-            if (!dragMoved && Math.Abs(left - Left) < 3 && Math.Abs(top - Top) < 3) return;
-            dragMoved = true;
+            var next = TodoInboxPointer.Move(pointer, left - Left, top - Top);
+            if (!next.Moved) return;
+            pointer = next;
             Left = left;
             Top = top;
         };
         target.MouseLeftButtonUp += (_, e) =>
         {
-            if (!dragging) return;
-            dragging = false;
+            if (!pointer.Active) return;
+            bool moved = pointer.Moved;
+            pointer = TodoInboxPointer.End(pointer);
             if (target.IsMouseCaptured) target.ReleaseMouseCapture();
-            if (dragMoved)
+            if (moved)
             {
                 ClampToVirtualScreen();
                 RememberCurrentAsMiniAnchor();

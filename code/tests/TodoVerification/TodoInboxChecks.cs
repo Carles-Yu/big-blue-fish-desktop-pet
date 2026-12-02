@@ -90,6 +90,28 @@ internal static class TodoInboxChecks
             try { Directory.Delete(root, true); } catch { }
         }
 
+        var idle = default(TodoInboxPointer.Drag);
+        Check(!idle.Active && !idle.Moved && !TodoInboxPointer.IgnoreContentClick(idle.Moved), "A fresh pointer ignores nothing");
+        Check(TodoInboxPointer.Move(idle, 10, 10) == idle, "Move is ignored before Begin");
+        Check(!TodoInboxPointer.WasMoved(idle) && !TodoInboxPointer.WasClick(idle), "Inactive pointer is neither a click nor a drag");
+
+        var drag = TodoInboxPointer.Begin();
+        Check(drag.Active && !drag.Moved && TodoInboxPointer.WasClick(drag), "Begin starts an unmoved click");
+        Check(!TodoInboxPointer.IgnoreContentClick(drag.Moved), "A press without movement still allows group fold and title restore");
+        drag = TodoInboxPointer.Move(drag, 2, 2);
+        Check(!drag.Moved && TodoInboxPointer.WasClick(drag), "Movement under the threshold is still a click");
+        drag = TodoInboxPointer.Move(drag, 3, 0);
+        Check(drag.Moved && TodoInboxPointer.WasMoved(drag) && !TodoInboxPointer.WasClick(drag), "Distance 3 counts as a drag");
+        Check(TodoInboxPointer.IgnoreContentClick(drag.Moved), "After a drag, group fold and title restore stay inert until End");
+        var ended = TodoInboxPointer.End(drag);
+        Check(!ended.Active && !ended.Moved, "End clears both Active and Moved");
+        Check(!TodoInboxPointer.IgnoreContentClick(ended.Moved), "After End, group fold and title restore work again");
+        Check(TodoInboxPointer.Move(ended, 8, 0) == ended, "Move after End does not revive the drag");
+
+        Check(TodoInboxPointer.RestoreHiddenByMasterSwitchMessage.Contains("显示待办便签"), "Prompt still names the master switch");
+        Check(TodoInboxPointer.RestoreHiddenByMasterSwitchMessage.Contains("就会出现在桌面"), "Prompt says the item appears after the switch is turned on");
+        Check(!TodoInboxPointer.RestoreHiddenByMasterSwitchMessage.Contains("再把这条待办贴回"), "Prompt does not ask the user to paste again");
+
         return checks;
     }
 }
