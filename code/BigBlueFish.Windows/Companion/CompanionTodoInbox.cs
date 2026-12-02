@@ -102,6 +102,7 @@ internal sealed class CompanionTodoInbox : Window
         UpdateLayout();
         ApplyBounds(firstShow);
         Topmost = preferences.TodoNotesTopmost;
+        Opacity = Math.Clamp(preferences.TodoNotesOpacity, .3, 1);
         if (!IsVisible) Show();
         else ApplyToolWindowStyle();
     }
@@ -114,6 +115,7 @@ internal sealed class CompanionTodoInbox : Window
             return;
         }
         Topmost = preferences.TodoNotesTopmost;
+        Opacity = Math.Clamp(preferences.TodoNotesOpacity, .3, 1);
         if (!IsVisible) Sync();
         else ApplyToolWindowStyle();
     }
