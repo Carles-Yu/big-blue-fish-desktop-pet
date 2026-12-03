@@ -34,6 +34,7 @@ internal sealed class CompanionTodoNote : Window
     private System.Windows.Threading.DispatcherTimer? locateTimer;
     private bool dragging;
     private double dragOffsetX, dragOffsetY;
+    private bool clickThrough;
 
     internal string TodoId => item.Id;
     internal ICompanionTodoSnapHost? SnapHost { get; set; }
@@ -327,11 +328,19 @@ internal sealed class CompanionTodoNote : Window
         catch (Exception error) when (error is System.IO.IOException or ArgumentException) { report(error.Message); }
     }
 
+    internal void SetClickThrough(bool enabled)
+    {
+        clickThrough = enabled;
+        ApplyNoActivateStyle();
+    }
+
     private void ApplyNoActivateStyle()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
         // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW: never steals typing focus and stays off the taskbar / Alt+Tab.
-        CompanionNative.SetStyle(hwnd, -20, new IntPtr(CompanionNative.GetStyle(hwnd, -20).ToInt64() | 0x08000000L | 0x80L));
+        // WS_EX_TRANSPARENT is added only when the shared click-through switch is on; opacity is unchanged.
+        long style = CompanionNative.GetStyle(hwnd, -20).ToInt64() | 0x08000000L | 0x80L;
+        CompanionNative.SetExtendedStyle(hwnd, TodoClickThrough.WithClickThrough(style, clickThrough));
     }
 }

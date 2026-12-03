@@ -223,6 +223,7 @@ try
 
     checks += TodoSnapChecks.Run();
     checks += TodoInboxChecks.Run();
+    checks += TodoClickThroughChecks.Run();
 
     Console.WriteLine($"Todo store: {checks} checks passed.");
 }

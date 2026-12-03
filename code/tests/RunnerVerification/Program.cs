@@ -50,6 +50,17 @@ internal static class Program
             "Task mute survives restart and expires independently of quiet hour");
         Check(!reloaded.TaskNoticeEnabled("Cursor") && !reloaded.TaskNoticeEnabled("任务") &&
             reloaded.TaskNoticeEnabled("Codex") && reloaded.TaskNoticeEnabled("Gemini"), "Per-tool settings persist independently");
+        var fresh = System.Text.Json.JsonSerializer.Deserialize<CompanionPreferences>("{}")!;
+        Check(!fresh.TodoNotesClickThrough && string.IsNullOrEmpty(fresh.TodoNotesClickThroughHotkey),
+            "Click-through defaults off and the hotkey stays unbound");
+        Check(fresh.TodoNotesOpacity == .95, "Click-through default does not alter note opacity");
+        var opacity = fresh.TodoNotesOpacity;
+        fresh.TodoNotesClickThrough = true;
+        fresh.TodoNotesClickThroughHotkey = "Ctrl+Shift+F7";
+        var again = System.Text.Json.JsonSerializer.Deserialize<CompanionPreferences>(
+            System.Text.Json.JsonSerializer.Serialize(fresh))!;
+        Check(again.TodoNotesClickThrough && again.TodoNotesClickThroughHotkey == "Ctrl+Shift+F7" && again.TodoNotesOpacity == opacity,
+            "Click-through and hotkey persist without changing opacity");
         return 0;
     }
 

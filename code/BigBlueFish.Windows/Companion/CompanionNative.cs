@@ -42,6 +42,20 @@ internal static class CompanionNative
     internal static extern IntPtr SetStyle(IntPtr h, int n, IntPtr v);
     [DllImport("user32.dll")]
     internal static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    internal static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint virtualKey);
+    [DllImport("user32.dll")]
+    internal static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+    internal static void SetExtendedStyle(IntPtr hwnd, long style)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        long current = GetStyle(hwnd, -20).ToInt64();
+        if (current == style) return;
+        SetStyle(hwnd, -20, new IntPtr(style));
+        // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+    }
     private const uint MonitorDefaultToPrimary = 1;
     private const uint MonitorDefaultToNearest = 2;
     [DllImport("user32.dll")]

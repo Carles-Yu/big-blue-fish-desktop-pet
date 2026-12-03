@@ -1,3 +1,4 @@
+using BigBlueFish.Todos;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -67,6 +68,8 @@ internal sealed class CompanionPreferences
     public double TodoNotesOpacity { get; set; } = .95;
     public double TodoNotesFontSize { get; set; } = 18;
     public bool TodoNotesShowOnFullscreen { get; set; }
+    public bool TodoNotesClickThrough { get; set; }
+    public string? TodoNotesClickThroughHotkey { get; set; }
     public bool AutoShowNewMemos { get; set; } = true;
     public double? TodoInboxLeft { get; set; }
     public double? TodoInboxTop { get; set; }
@@ -163,6 +166,7 @@ internal sealed class CompanionPreferences
                     s.WeatherRegionCode = CompanionRegions.District(s.WeatherRegionCode).Code;
                     s.TodoNotesOpacity = double.IsFinite(s.TodoNotesOpacity) ? Math.Clamp(s.TodoNotesOpacity, .4, 1) : .95;
                     s.TodoNotesFontSize = double.IsFinite(s.TodoNotesFontSize) ? Math.Clamp(s.TodoNotesFontSize, 14, 28) : 18;
+                    s.TodoNotesClickThroughHotkey = TodoClickThrough.Normalize(s.TodoNotesClickThroughHotkey);
                     return Initialize(s);
                 }
             }

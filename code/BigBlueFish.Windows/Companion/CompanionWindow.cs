@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using BigBlueFish.Todos;
+using Microsoft.Win32;
 using System;
 using System.IO;
 using System.Linq;
@@ -255,6 +256,7 @@ public partial class MainWindow
         hookInstalled = true;
         CompanionNative.SetStyle(h, -20, new IntPtr(CompanionNative.GetStyle(h, -20).ToInt64() | 0x08000000L | 0x80L));
         HwndSource.FromHwnd(h)?.AddHook(CompanionWndProc);
+        RegisterClickThroughHotkey();
     }
 
     private IntPtr CompanionWndProc(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
@@ -268,6 +270,11 @@ public partial class MainWindow
         if (msg == 0x11) exitReady = true; // System session end need not wait for an animation.
         if (msg == 0x218)
             ApplyCompanionPowerPolicy();
+        if (msg == TodoClickThrough.WmHotkey && w.ToInt32() == TodoClickThrough.HotkeyId)
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(ToggleTodoClickThrough);
+        }
         return IntPtr.Zero;
     }
 
@@ -778,6 +785,9 @@ public partial class MainWindow
         quietItem.Tag = "\uE916";
         var taskMuteItem = menu.Items.Add(TaskNoticeMuteLabel, null, (_, _) => Dispatcher.Invoke(ToggleTaskNoticeMute));
         taskMuteItem.Tag = "\uE7ED";
+        var unlockClickThrough = menu.Items.Add("解除鼠标穿透", null, (_, _) => Dispatcher.Invoke(UnlockTodoClickThrough));
+        unlockClickThrough.Tag = "\uE785";
+        unlockClickThrough.Enabled = preferences.TodoNotesClickThrough;
         var quotaItem = new System.Windows.Forms.ToolStripMenuItem("额度查询") { Tag = "\uE9D9" };
         var codexQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Codex", null, (_, _) => Dispatcher.Invoke(OpenCodexQuota)) { Tag = CompanionBrand.Codex };
         var cursorQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Cursor", null, (_, _) => Dispatcher.Invoke(OpenCursorQuota)) { Tag = CompanionBrand.Cursor };
@@ -791,6 +801,7 @@ public partial class MainWindow
         {
             quietItem.Text = quietHours.MenuLabel;
             taskMuteItem.Text = TaskNoticeMuteLabel;
+            unlockClickThrough.Enabled = preferences.TodoNotesClickThrough;
         };
         using var sourceIcon = new System.Drawing.Icon(Path.Combine(AppContext.BaseDirectory, "BigBlueFish.ico"));
         notifyIcon = new CompanionTrayIcon
@@ -853,6 +864,7 @@ public partial class MainWindow
         if (companionClosed)
             return;
         companionClosed = true;
+        UnregisterClickThroughHotkey();
         StopDesktopHookListener();
         StopTaskNoticeOverlay();
         StopTodoNotes();

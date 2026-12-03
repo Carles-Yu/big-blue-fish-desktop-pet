@@ -899,11 +899,15 @@ internal sealed class CompanionTodoInbox : Window
         return true;
     }
 
+    internal void ApplyClickThrough() => ApplyToolWindowStyle();
+
     private void ApplyToolWindowStyle()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
         // WS_EX_TOOLWINDOW: stay off the taskbar and Alt+Tab, but remain activatable for checkboxes.
-        CompanionNative.SetStyle(hwnd, -20, new IntPtr(CompanionNative.GetStyle(hwnd, -20).ToInt64() | 0x80L));
+        // WS_EX_TRANSPARENT follows the shared click-through switch, including the docked mini tab.
+        long style = CompanionNative.GetStyle(hwnd, -20).ToInt64() | 0x80L;
+        CompanionNative.SetExtendedStyle(hwnd, TodoClickThrough.WithClickThrough(style, preferences.TodoNotesClickThrough));
     }
 }

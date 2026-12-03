@@ -11,5 +11,6 @@
     <Compile Include="../../BigBlueFish.Windows/Todos/CompanionTodoSnap.cs" Link="CompanionTodoSnap.cs" />
     <Compile Include="../../BigBlueFish.Windows/Todos/TodoInboxPointer.cs" Link="TodoInboxPointer.cs" />
     <Compile Include="../../BigBlueFish.Windows/Todos/TodoInboxDock.cs" Link="TodoInboxDock.cs" />
+    <Compile Include="../../BigBlueFish.Windows/Todos/TodoClickThrough.cs" Link="TodoClickThrough.cs" />
   </ItemGroup>
 </Project>

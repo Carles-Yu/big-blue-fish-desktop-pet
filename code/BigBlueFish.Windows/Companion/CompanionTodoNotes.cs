@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -135,6 +136,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
             if (show && !note.IsVisible) note.Show();
             else if (!show && note.IsVisible) note.Hide();
             if (show) note.Topmost = look.Topmost;
+            note.SetClickThrough(preferences.TodoNotesClickThrough);
         }
         todoInbox?.Sync();
     }
@@ -339,6 +341,13 @@ public partial class MainWindow : ICompanionTodoSnapHost
         }
         Toggle("显示待办便签", preferences.TodoNotesVisible, v => preferences.TodoNotesVisible = v);
         Toggle("便签置顶", preferences.TodoNotesTopmost, v => preferences.TodoNotesTopmost = v);
+        Toggle("鼠标穿透", preferences.TodoNotesClickThrough, v => preferences.TodoNotesClickThrough = v);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "开启后点击会穿过全部桌面便签和待办收纳箱，落到下面的窗口，透明度不变。因为点不到便签本身，请用托盘「解除鼠标穿透」或下面的快捷键解锁。",
+            Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
+        });
+        AddClickThroughHotkeySettings(panel);
         Toggle("其他应用全屏时显示便签", preferences.TodoNotesShowOnFullscreen, v => preferences.TodoNotesShowOnFullscreen = v);
         Toggle("新备忘录自动贴到桌面", preferences.AutoShowNewMemos, v => preferences.AutoShowNewMemos = v);
         Slider Range(string name, Func<double, string> format, double min, double max, double step, double value, Action<double> change)
@@ -372,5 +381,120 @@ public partial class MainWindow : ICompanionTodoSnapHost
             RefreshTodoNotes();
         };
         panel.Children.Add(reset);
+    }
+
+    private void AddClickThroughHotkeySettings(StackPanel panel)
+    {
+        string Display() => string.IsNullOrEmpty(preferences.TodoNotesClickThroughHotkey)
+            ? "未绑定"
+            : preferences.TodoNotesClickThroughHotkey;
+        var label = new TextBlock { Text = "鼠标穿透快捷键：" + Display(), Margin = new Thickness(0, 8, 0, 4) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        var set = new Button { Content = "设置快捷键", Padding = new Thickness(8), Margin = new Thickness(0, 0, 8, 0) };
+        var clear = new Button { Content = "清除", Padding = new Thickness(8) };
+        bool listening = false;
+        void StopListen()
+        {
+            listening = false;
+            set.Content = "设置快捷键";
+        }
+        set.Click += (_, _) =>
+        {
+            listening = true;
+            set.Content = "请按下组合键…";
+            set.Focus();
+        };
+        set.PreviewKeyDown += (_, e) =>
+        {
+            if (!listening) return;
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+                or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin or Key.System)
+                return;
+            if (key == Key.Escape)
+            {
+                StopListen();
+                return;
+            }
+            uint modifiers = 0;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) modifiers |= TodoClickThrough.ModControl;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) modifiers |= TodoClickThrough.ModAlt;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) modifiers |= TodoClickThrough.ModShift;
+            if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin)) modifiers |= TodoClickThrough.ModWin;
+            uint virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
+            if (!TodoClickThrough.TryFormat(modifiers, virtualKey, out var text)) return;
+            preferences.TodoNotesClickThroughHotkey = text;
+            label.Text = "鼠标穿透快捷键：" + text;
+            StopListen();
+            SaveCompanion();
+            RegisterClickThroughHotkey();
+        };
+        set.LostKeyboardFocus += (_, _) => { if (listening) StopListen(); };
+        clear.Click += (_, _) =>
+        {
+            preferences.TodoNotesClickThroughHotkey = null;
+            label.Text = "鼠标穿透快捷键：未绑定";
+            StopListen();
+            SaveCompanion();
+            RegisterClickThroughHotkey();
+        };
+        row.Children.Add(set);
+        row.Children.Add(clear);
+        panel.Children.Add(label);
+        panel.Children.Add(row);
+    }
+
+    private void ApplyTodoClickThrough()
+    {
+        foreach (var note in todoNotes.Values)
+            note.SetClickThrough(preferences.TodoNotesClickThrough);
+        todoInbox?.ApplyClickThrough();
+    }
+
+    private void SetTodoClickThrough(bool enabled)
+    {
+        if (preferences.TodoNotesClickThrough == enabled)
+        {
+            ApplyTodoClickThrough();
+            return;
+        }
+        preferences.TodoNotesClickThrough = enabled;
+        SaveCompanion();
+        ApplyTodoClickThrough();
+        refreshCompanionSettings?.Invoke();
+    }
+
+    private void ToggleTodoClickThrough() => SetTodoClickThrough(!preferences.TodoNotesClickThrough);
+
+    private void UnlockTodoClickThrough()
+    {
+        if (preferences.TodoNotesClickThrough) SetTodoClickThrough(false);
+    }
+
+    private bool clickThroughHotkeyRegistered;
+
+    private void RegisterClickThroughHotkey()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        UnregisterClickThroughHotkey();
+        if (!TodoClickThrough.TryParse(preferences.TodoNotesClickThroughHotkey, out var modifiers, out var virtualKey))
+            return;
+        if (!CompanionNative.RegisterHotKey(hwnd, TodoClickThrough.HotkeyId, modifiers | TodoClickThrough.ModNoRepeat, virtualKey))
+        {
+            ReportTodoProblem("鼠标穿透快捷键注册失败，可能已被其他程序占用。");
+            return;
+        }
+        clickThroughHotkeyRegistered = true;
+    }
+
+    private void UnregisterClickThroughHotkey()
+    {
+        if (!clickThroughHotkeyRegistered) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            CompanionNative.UnregisterHotKey(hwnd, TodoClickThrough.HotkeyId);
+        clickThroughHotkeyRegistered = false;
     }
 }
