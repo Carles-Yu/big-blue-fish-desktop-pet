@@ -31,4 +31,15 @@ internal static class TodoInboxPointer
     public static bool WasClick(Drag drag) => drag.Active && !drag.Moved;
 
     public static bool IgnoreContentClick(bool dragMoved) => dragMoved;
+
+    public readonly record struct DragEnd(bool FinishDrag, bool ToggleClick, Drag Pointer);
+
+    // Mouse-up or lost capture must always End the pointer. A move finishes the
+    // drag; an unmoved press may still toggle. Inactive input is a no-op so a
+    // LostMouseCapture after ReleaseMouseCapture does not run twice.
+    public static DragEnd Complete(Drag drag, bool toggleOnClick)
+    {
+        if (!drag.Active) return new(false, false, drag);
+        return new(drag.Moved, !drag.Moved && toggleOnClick, End(drag));
+    }
 }

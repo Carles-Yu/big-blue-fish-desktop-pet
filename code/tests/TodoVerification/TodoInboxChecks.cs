@@ -220,6 +220,41 @@ internal static class TodoInboxChecks
         Check(corner.Edge == TodoInboxDock.Edge.Right, "An equal corner snap prefers the horizontal edge");
         Check(corner.Left == work.Right - miniW, "The preferred horizontal snap is flush to the right edge");
 
+        var savedRight = work.Right - miniW;
+        var inferred = TodoInboxDock.InferEdge(savedRight, 400, miniW, miniH, work);
+        Check(inferred == TodoInboxDock.Edge.Right, "A saved flush-right position infers right dock before first paint");
+        Check(TodoInboxDock.ShowsCollapsedTab(inferred, expanded: false, hoverRevealed: false, pointerActive: false),
+            "Restart first paint of a docked collapsed inbox is the compact tab, not the full mini bar");
+        var firstTab = TodoInboxDock.TabBounds(inferred, savedRight, 400, miniW, miniH, work);
+        Check(firstTab.Width == TodoInboxDock.TabWidth && firstTab.Height == TodoInboxDock.TabHeight,
+            "The first-paint tab uses the compact 56x36 size, not a clipped mini bar");
+        Check(!TodoInboxDock.ShowsCollapsedTab(TodoInboxDock.Edge.None, false, false, false),
+            "Without a resolved docked edge the first paint is the full mini bar");
+        Check(!TodoInboxDock.ShowsCollapsedTab(inferred, expanded: true, hoverRevealed: false, pointerActive: false),
+            "An expanded docked inbox does not first-paint as a tab");
+
+        var clickOutside = TodoInboxPointer.Complete(TodoInboxPointer.Begin(), toggleOnClick: true);
+        Check(!clickOutside.Pointer.Active && !clickOutside.FinishDrag && clickOutside.ToggleClick,
+            "A click released outside still ends the pointer so a docked tab can collapse later");
+        var lostAfterMove = TodoInboxPointer.Complete(TodoInboxPointer.Move(TodoInboxPointer.Begin(), 20, 0), toggleOnClick: true);
+        Check(!lostAfterMove.Pointer.Active && lostAfterMove.FinishDrag && !lostAfterMove.ToggleClick,
+            "Releasing or losing capture after a move finishes the drag and clears the pointer");
+        var idleEnd = TodoInboxPointer.Complete(default, toggleOnClick: true);
+        Check(!idleEnd.Pointer.Active && !idleEnd.FinishDrag && !idleEnd.ToggleClick,
+            "Complete is ignored when no drag is active");
+
+        var stay = TodoInboxDock.AnchorAfterExpandedDrag(
+            work.Right - 320, 200, 320, 200, expandLeft: true, expandUp: false, miniW, miniH, work);
+        Check(stay.Edge == TodoInboxDock.Edge.Right && stay.Left == work.Right - miniW,
+            "Releasing an expanded inbox still on its edge keeps it docked there");
+        const double awayPanelLeft = 400;
+        var away = TodoInboxDock.AnchorAfterExpandedDrag(
+            awayPanelLeft, 200, 320, 200, expandLeft: true, expandUp: false, miniW, miniH, work);
+        Check(away.Edge == TodoInboxDock.Edge.None,
+            "Dragging an expanded docked inbox off the original edge clears the dock");
+        Check(away.Left == awayPanelLeft + 320 - miniW && away.Top == 200,
+            "The mini anchor stays at the release position, not the original edge");
+
         return checks;
     }
 }

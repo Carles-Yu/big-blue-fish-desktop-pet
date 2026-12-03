@@ -93,6 +93,9 @@ internal sealed class CompanionTodoInbox : Window
         };
         MouseEnter += (_, _) => OnInboxMouseEnter();
         MouseLeave += (_, _) => OnInboxMouseLeave();
+        MouseMove += (_, _) => OnDragMouseMove();
+        MouseLeftButtonUp += (_, e) => OnDragMouseLeftButtonUp(e);
+        LostMouseCapture += (_, _) => CompletePointer(toggleIfClick: false);
         Closed += (_, _) =>
         {
             hoverHideTimer.Stop();
@@ -118,6 +121,9 @@ internal sealed class CompanionTodoInbox : Window
         expanded = preferences.TodoInboxExpanded;
         int count = TodoStore.CountTuckedOpenTodos(store.Items);
         bool firstShow = !CompanionTodoSnap.HasPosition(preferences.TodoInboxLeft, preferences.TodoInboxTop);
+        // Infer the docked edge before the first Render so a saved edge position
+        // paints as the compact tab, not a full mini bar later squeezed to 56x36.
+        RefreshDockedEdge(WorkBoxForBounds());
         Render(count);
         UpdateLayout();
         ApplyBounds(firstShow);
@@ -466,6 +472,8 @@ internal sealed class CompanionTodoInbox : Window
             }
         };
 
+    private bool dragToggleOnClick;
+
     private void HookDrag(UIElement target, bool toggleOnClick)
     {
         target.MouseLeftButtonDown += (_, e) =>
@@ -473,45 +481,56 @@ internal sealed class CompanionTodoInbox : Window
             if (e.OriginalSource is DependencyObject source && WalksToButtonOrBox(source, target))
                 return;
             if (!TryCursorLogical(out var x, out var y)) return;
+            dragToggleOnClick = toggleOnClick;
             pointer = TodoInboxPointer.Begin();
+            // Revealing the mini bar replaces Content, so the pressed element may
+            // already be off the tree. Capture the window, which stays attached.
             if (!expanded && dockedEdge != TodoInboxDock.Edge.None)
                 RevealDockedMiniForDrag();
             if (!TryCursorLogical(out x, out y)) return;
             dragOffsetX = x - Left;
             dragOffsetY = y - Top;
-            target.CaptureMouse();
+            CaptureMouse();
             e.Handled = true;
         };
-        target.MouseMove += (_, e) =>
+    }
+
+    private void OnDragMouseMove()
+    {
+        if (!pointer.Active) return;
+        if (!TryCursorLogical(out var x, out var y)) return;
+        double left = x - dragOffsetX;
+        double top = y - dragOffsetY;
+        var next = TodoInboxPointer.Move(pointer, left - Left, top - Top);
+        if (!next.Moved) return;
+        pointer = next;
+        Left = left;
+        Top = top;
+    }
+
+    private void OnDragMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (!pointer.Active) return;
+        CompletePointer(toggleIfClick: true);
+        e.Handled = true;
+    }
+
+    private void CompletePointer(bool toggleIfClick)
+    {
+        if (!pointer.Active) return;
+        var end = TodoInboxPointer.Complete(pointer, toggleIfClick && dragToggleOnClick);
+        pointer = end.Pointer;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (end.FinishDrag)
         {
-            if (!pointer.Active) return;
-            if (!TryCursorLogical(out var x, out var y)) return;
-            double left = x - dragOffsetX;
-            double top = y - dragOffsetY;
-            var next = TodoInboxPointer.Move(pointer, left - Left, top - Top);
-            if (!next.Moved) return;
-            pointer = next;
-            Left = left;
-            Top = top;
-        };
-        target.MouseLeftButtonUp += (_, e) =>
+            FinishDrag();
+            savePreferences();
+        }
+        else if (end.ToggleClick)
         {
-            if (!pointer.Active) return;
-            bool moved = pointer.Moved;
-            pointer = TodoInboxPointer.End(pointer);
-            if (target.IsMouseCaptured) target.ReleaseMouseCapture();
-            if (moved)
-            {
-                FinishDrag();
-                savePreferences();
-            }
-            else if (toggleOnClick)
-            {
-                if (expanded) Collapse();
-                else Expand();
-            }
-            e.Handled = true;
-        };
+            if (expanded) Collapse();
+            else Expand();
+        }
     }
 
     private static bool WalksToButtonOrBox(DependencyObject source, UIElement root)
@@ -524,15 +543,8 @@ internal sealed class CompanionTodoInbox : Window
     private void ApplyBounds(bool firstShow)
     {
         StopDockAnimation();
-        double width = expanded ? ExpandedWidth : MiniWidth;
-        double height = expanded ? Math.Max(MiniHeight + 48, ActualHeight > 1 ? ActualHeight : 160) : MiniHeight;
-        if (expanded && double.IsFinite(ActualHeight) && ActualHeight > 1)
-            height = Math.Min(ActualHeight, ExpandedMaxHeight);
-
-        var work = CurrentWorkBox(
-            preferences.TodoInboxLeft ?? Left,
-            preferences.TodoInboxTop ?? Top,
-            width, height);
+        MeasureInboxSize(out var width, out var height);
+        var work = WorkBoxForBounds();
         if (!CompanionTodoSnap.HasPosition(preferences.TodoInboxLeft, preferences.TodoInboxTop))
         {
             work = ToScreenBox(primaryWorkArea());
@@ -543,9 +555,7 @@ internal sealed class CompanionTodoInbox : Window
         }
         else
         {
-            dockedEdge = TodoInboxDock.InferEdge(
-                preferences.TodoInboxLeft!.Value, preferences.TodoInboxTop!.Value,
-                MiniWidth, MiniHeight, work);
+            RefreshDockedEdge(work);
         }
 
         ChooseExpandDirection(work, width, height);
@@ -582,6 +592,33 @@ internal sealed class CompanionTodoInbox : Window
             MaxHeight = box.Height;
         }
         if (firstShow) RememberCurrentAsMiniAnchor();
+    }
+
+    private void MeasureInboxSize(out double width, out double height)
+    {
+        width = expanded ? ExpandedWidth : MiniWidth;
+        height = expanded ? Math.Max(MiniHeight + 48, ActualHeight > 1 ? ActualHeight : 160) : MiniHeight;
+        if (expanded && double.IsFinite(ActualHeight) && ActualHeight > 1)
+            height = Math.Min(ActualHeight, ExpandedMaxHeight);
+    }
+
+    private CompanionTodoSnap.ScreenBox WorkBoxForBounds()
+    {
+        MeasureInboxSize(out var width, out var height);
+        return CurrentWorkBox(
+            preferences.TodoInboxLeft ?? Left,
+            preferences.TodoInboxTop ?? Top,
+            width, height);
+    }
+
+    private void RefreshDockedEdge(CompanionTodoSnap.ScreenBox work)
+    {
+        if (!CompanionTodoSnap.HasPosition(preferences.TodoInboxLeft, preferences.TodoInboxTop))
+            dockedEdge = TodoInboxDock.Edge.None;
+        else
+            dockedEdge = TodoInboxDock.InferEdge(
+                preferences.TodoInboxLeft!.Value, preferences.TodoInboxTop!.Value,
+                MiniWidth, MiniHeight, work);
     }
 
     private void ChooseExpandDirection(CompanionTodoSnap.ScreenBox work, double width, double height)
@@ -663,22 +700,33 @@ internal sealed class CompanionTodoInbox : Window
         a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;
 
     private bool ShowsDockTab() =>
-        !expanded && dockedEdge != TodoInboxDock.Edge.None && !hoverRevealed && !pointer.Active;
+        TodoInboxDock.ShowsCollapsedTab(dockedEdge, expanded, hoverRevealed, pointer.Active);
 
     private void FinishDrag()
     {
         StopDockAnimation();
         var work = CurrentWorkBox();
         if (expanded)
-            RememberCurrentAsMiniAnchor();
-        double anchorLeft = expanded ? preferences.TodoInboxLeft!.Value : Left;
-        double anchorTop = expanded ? preferences.TodoInboxTop!.Value : Top;
-        var snap = TodoInboxDock.SnapOnRelease(anchorLeft, anchorTop, MiniWidth, MiniHeight, work);
-        dockedEdge = snap.Edge;
-        preferences.TodoInboxLeft = snap.Left;
-        preferences.TodoInboxTop = snap.Top;
-        preferences.TodoInboxExpanded = expanded;
-        hoverRevealed = !expanded && snap.Edge != TodoInboxDock.Edge.None && IsMouseOver;
+        {
+            double width = ActualWidth > 1 ? ActualWidth : ExpandedWidth;
+            double height = ActualHeight > 1 ? ActualHeight : MiniHeight;
+            var snapExpanded = TodoInboxDock.AnchorAfterExpandedDrag(
+                Left, Top, width, height, expandLeft, expandUp,
+                MiniWidth, MiniHeight, work);
+            dockedEdge = snapExpanded.Edge;
+            preferences.TodoInboxLeft = snapExpanded.Left;
+            preferences.TodoInboxTop = snapExpanded.Top;
+            preferences.TodoInboxExpanded = true;
+        }
+        else
+        {
+            var snapMini = TodoInboxDock.SnapOnRelease(Left, Top, MiniWidth, MiniHeight, work);
+            dockedEdge = snapMini.Edge;
+            preferences.TodoInboxLeft = snapMini.Left;
+            preferences.TodoInboxTop = snapMini.Top;
+            preferences.TodoInboxExpanded = false;
+        }
+        hoverRevealed = !expanded && dockedEdge != TodoInboxDock.Edge.None && IsMouseOver;
         renderedKey = null;
         if (!expanded)
         {

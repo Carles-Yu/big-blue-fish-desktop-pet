@@ -152,6 +152,26 @@ internal static class TodoInboxDock
         && box.Right <= work.Right + epsilon
         && box.Bottom <= work.Bottom + epsilon;
 
+    // First paint and hover collapse use the same rule: a docked, collapsed, idle inbox
+    // is the compact tab. Callers must resolve the edge before the first Render.
+    public static bool ShowsCollapsedTab(
+        Edge edge, bool expanded, bool hoverRevealed, bool pointerActive) =>
+        !expanded && edge != Edge.None && !hoverRevealed && !pointerActive;
+
+    // Expanded drag release: derive the mini anchor from the panel at the drop
+    // point, then snap. The previous docked edge is ignored so dragging off the
+    // original edge leaves the anchor at the release position.
+    public static (Edge Edge, double Left, double Top) AnchorAfterExpandedDrag(
+        double expandedLeft, double expandedTop, double expandedWidth, double expandedHeight,
+        bool expandLeft, bool expandUp,
+        double miniWidth, double miniHeight,
+        CompanionTodoSnap.ScreenBox work)
+    {
+        double left = expandLeft ? expandedLeft + expandedWidth - miniWidth : expandedLeft;
+        double top = expandUp ? expandedTop + expandedHeight - miniHeight : expandedTop;
+        return SnapOnRelease(left, top, miniWidth, miniHeight, work);
+    }
+
     private static double ClampAxis(double value, double min, double max) =>
         Math.Clamp(value, min, Math.Max(min, max));
 
