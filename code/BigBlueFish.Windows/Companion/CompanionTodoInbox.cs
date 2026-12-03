@@ -8,7 +8,9 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Automation;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 
 namespace BigBlueFish.Windows;
 
@@ -49,6 +51,9 @@ internal sealed class CompanionTodoInbox : Window
     private string? renderedKey;
     private bool expandLeft = true;
     private bool expandUp = true;
+    private TodoInboxDock.Edge dockedEdge;
+    private bool hoverRevealed;
+    private readonly DispatcherTimer hoverHideTimer;
 
     internal CompanionTodoInbox(
         TodoStore store,
@@ -80,10 +85,25 @@ internal sealed class CompanionTodoInbox : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         SourceInitialized += (_, _) => ApplyToolWindowStyle();
         LocationChanged += (_, _) => ApplyToolWindowStyle();
+        hoverHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(TodoInboxDock.HoverHideDelayMs) };
+        hoverHideTimer.Tick += (_, _) =>
+        {
+            hoverHideTimer.Stop();
+            CollapseDockedToTab();
+        };
+        MouseEnter += (_, _) => OnInboxMouseEnter();
+        MouseLeave += (_, _) => OnInboxMouseLeave();
+        Closed += (_, _) =>
+        {
+            hoverHideTimer.Stop();
+            StopDockAnimation();
+        };
     }
 
     internal void CloseInbox()
     {
+        hoverHideTimer.Stop();
+        StopDockAnimation();
         try { Close(); } catch { }
     }
 
@@ -124,7 +144,7 @@ internal sealed class CompanionTodoInbox : Window
     {
         var groups = TodoStore.GroupTuckedOpenTodos(store.Items);
         RememberGroupFolds(groups);
-        var key = (expanded ? "1|" : "0|") + count + "|" + string.Join("|", groups.Select(g =>
+        var key = (expanded ? "1|" : ShowsDockTab() ? "t|" : "0|") + count + "|" + string.Join("|", groups.Select(g =>
             (collapsedGroups.Contains(g.Name) ? "c" : "o") + g.Name + ":" + string.Join(",", g.Items.Select(ItemKey))));
         if (key == renderedKey) return;
         renderedKey = key;
@@ -133,6 +153,14 @@ internal sealed class CompanionTodoInbox : Window
         if (!expanded)
         {
             SizeToContent = SizeToContent.Manual;
+            if (ShowsDockTab())
+            {
+                Width = TodoInboxDock.TabWidth;
+                Height = TodoInboxDock.TabHeight;
+                MaxHeight = TodoInboxDock.TabHeight;
+                Content = DockTab(count);
+                return;
+            }
             Width = MiniWidth;
             Height = MiniHeight;
             MaxHeight = MiniHeight;
@@ -175,6 +203,24 @@ internal sealed class CompanionTodoInbox : Window
         border.Cursor = Cursors.SizeAll;
         HookDrag(border, toggleOnClick: true);
         AutomationProperties.SetName(border, "待办收纳箱，" + count + " 项");
+        return border;
+    }
+
+    private UIElement DockTab(int count)
+    {
+        var fill = new SolidColorBrush(Cream);
+        var text = new TextBlock
+        {
+            Text = "待办",
+            FontSize = 14,
+            Foreground = new SolidColorBrush(Ink),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var border = Chrome(fill, text, new Thickness(8, 6, 8, 6));
+        border.Cursor = Cursors.SizeAll;
+        HookDrag(border, toggleOnClick: true);
+        AutomationProperties.SetName(border, "待办收纳箱，已贴边，" + count + " 项");
         return border;
     }
 
@@ -428,6 +474,9 @@ internal sealed class CompanionTodoInbox : Window
                 return;
             if (!TryCursorLogical(out var x, out var y)) return;
             pointer = TodoInboxPointer.Begin();
+            if (!expanded && dockedEdge != TodoInboxDock.Edge.None)
+                RevealDockedMiniForDrag();
+            if (!TryCursorLogical(out x, out y)) return;
             dragOffsetX = x - Left;
             dragOffsetY = y - Top;
             target.CaptureMouse();
@@ -453,8 +502,7 @@ internal sealed class CompanionTodoInbox : Window
             if (target.IsMouseCaptured) target.ReleaseMouseCapture();
             if (moved)
             {
-                ClampToVirtualScreen();
-                RememberCurrentAsMiniAnchor();
+                FinishDrag();
                 savePreferences();
             }
             else if (toggleOnClick)
@@ -475,33 +523,64 @@ internal sealed class CompanionTodoInbox : Window
 
     private void ApplyBounds(bool firstShow)
     {
+        StopDockAnimation();
         double width = expanded ? ExpandedWidth : MiniWidth;
         double height = expanded ? Math.Max(MiniHeight + 48, ActualHeight > 1 ? ActualHeight : 160) : MiniHeight;
         if (expanded && double.IsFinite(ActualHeight) && ActualHeight > 1)
             height = Math.Min(ActualHeight, ExpandedMaxHeight);
 
-        var area = primaryWorkArea();
-        var work = new CompanionTodoSnap.ScreenBox(area.Left, area.Top, area.Width, area.Height);
+        var work = CurrentWorkBox(
+            preferences.TodoInboxLeft ?? Left,
+            preferences.TodoInboxTop ?? Top,
+            width, height);
         if (!CompanionTodoSnap.HasPosition(preferences.TodoInboxLeft, preferences.TodoInboxTop))
         {
+            work = ToScreenBox(primaryWorkArea());
             var placed = DefaultMiniPosition(work, visibleNotes(), CompanionTodoNote.BaseWidth);
             preferences.TodoInboxLeft = placed.Left;
             preferences.TodoInboxTop = placed.Top;
+            dockedEdge = TodoInboxDock.Edge.None;
+        }
+        else
+        {
+            dockedEdge = TodoInboxDock.InferEdge(
+                preferences.TodoInboxLeft!.Value, preferences.TodoInboxTop!.Value,
+                MiniWidth, MiniHeight, work);
         }
 
         ChooseExpandDirection(work, width, height);
-        double left = preferences.TodoInboxLeft!.Value;
-        double top = preferences.TodoInboxTop!.Value;
-        if (expanded && expandLeft) left = left + MiniWidth - width;
-        if (expanded && expandUp) top = top + MiniHeight - height;
-        Left = left;
-        Top = top;
+        TodoInboxDock.Box box;
+        if (expanded)
+        {
+            var result = TodoInboxDock.ExpandedBounds(
+                dockedEdge,
+                preferences.TodoInboxLeft!.Value, preferences.TodoInboxTop!.Value,
+                MiniWidth, MiniHeight, width, height, work, expandLeft, expandUp);
+            box = result.Bounds;
+            expandLeft = result.ExpandLeft;
+            expandUp = result.ExpandUp;
+        }
+        else if (ShowsDockTab())
+        {
+            box = TodoInboxDock.TabBounds(
+                dockedEdge, preferences.TodoInboxLeft!.Value, preferences.TodoInboxTop!.Value,
+                MiniWidth, MiniHeight, work);
+        }
+        else
+        {
+            box = TodoInboxDock.MiniBounds(
+                dockedEdge, preferences.TodoInboxLeft!.Value, preferences.TodoInboxTop!.Value,
+                MiniWidth, MiniHeight, work);
+        }
+
+        Left = box.Left;
+        Top = box.Top;
         if (!expanded)
         {
-            Width = MiniWidth;
-            Height = MiniHeight;
+            Width = box.Width;
+            Height = box.Height;
+            MaxHeight = box.Height;
         }
-        ClampToVirtualScreen();
         if (firstShow) RememberCurrentAsMiniAnchor();
     }
 
@@ -509,12 +588,22 @@ internal sealed class CompanionTodoInbox : Window
     {
         double miniLeft = preferences.TodoInboxLeft ?? Left;
         double miniTop = preferences.TodoInboxTop ?? Top;
-        double roomLeft = miniLeft - (work.Left + CompanionTodoSnap.NoticeLeftReserve);
-        double roomRight = work.Right - (miniLeft + MiniWidth);
-        expandLeft = roomLeft >= width - MiniWidth || roomLeft >= roomRight;
-        double roomUp = miniTop - work.Top;
-        double roomDown = work.Bottom - (miniTop + MiniHeight);
-        expandUp = roomUp >= height - MiniHeight || roomUp >= roomDown;
+        if (dockedEdge == TodoInboxDock.Edge.Left) expandLeft = false;
+        else if (dockedEdge == TodoInboxDock.Edge.Right) expandLeft = true;
+        else
+        {
+            double roomLeft = miniLeft - (work.Left + CompanionTodoSnap.NoticeLeftReserve);
+            double roomRight = work.Right - (miniLeft + MiniWidth);
+            expandLeft = roomLeft >= width - MiniWidth || roomLeft >= roomRight;
+        }
+        if (dockedEdge == TodoInboxDock.Edge.Top) expandUp = false;
+        else if (dockedEdge == TodoInboxDock.Edge.Bottom) expandUp = true;
+        else
+        {
+            double roomUp = miniTop - work.Top;
+            double roomDown = work.Bottom - (miniTop + MiniHeight);
+            expandUp = roomUp >= height - MiniHeight || roomUp >= roomDown;
+        }
     }
 
     private void RememberCurrentAsMiniAnchor()
@@ -525,6 +614,19 @@ internal sealed class CompanionTodoInbox : Window
         double top = Top;
         if (expanded && expandLeft) left = left + width - MiniWidth;
         if (expanded && expandUp) top = top + height - MiniHeight;
+        var work = CurrentWorkBox(left, top, MiniWidth, MiniHeight);
+        if (dockedEdge != TodoInboxDock.Edge.None)
+        {
+            var docked = TodoInboxDock.DockedMiniAnchor(dockedEdge, left, top, MiniWidth, MiniHeight, work);
+            left = docked.Left;
+            top = docked.Top;
+        }
+        else
+        {
+            var free = TodoInboxDock.ClampInside(left, top, MiniWidth, MiniHeight, work);
+            left = free.Left;
+            top = free.Top;
+        }
         preferences.TodoInboxLeft = left;
         preferences.TodoInboxTop = top;
         preferences.TodoInboxExpanded = expanded;
@@ -560,15 +662,184 @@ internal sealed class CompanionTodoInbox : Window
     private static bool Overlaps(CompanionTodoSnap.NoteBox a, CompanionTodoSnap.NoteBox b) =>
         a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top;
 
-    private void ClampToVirtualScreen()
+    private bool ShowsDockTab() =>
+        !expanded && dockedEdge != TodoInboxDock.Edge.None && !hoverRevealed && !pointer.Active;
+
+    private void FinishDrag()
     {
-        var virtualScreen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        double width = ActualWidth >= 1 ? ActualWidth : Width;
-        double height = ActualHeight >= 1 ? ActualHeight : Height;
-        Left = Math.Clamp(Left, virtualScreen.Left - width + 60, virtualScreen.Right - 60);
-        Top = Math.Clamp(Top, virtualScreen.Top, virtualScreen.Bottom - 40);
+        StopDockAnimation();
+        var work = CurrentWorkBox();
+        if (expanded)
+            RememberCurrentAsMiniAnchor();
+        double anchorLeft = expanded ? preferences.TodoInboxLeft!.Value : Left;
+        double anchorTop = expanded ? preferences.TodoInboxTop!.Value : Top;
+        var snap = TodoInboxDock.SnapOnRelease(anchorLeft, anchorTop, MiniWidth, MiniHeight, work);
+        dockedEdge = snap.Edge;
+        preferences.TodoInboxLeft = snap.Left;
+        preferences.TodoInboxTop = snap.Top;
+        preferences.TodoInboxExpanded = expanded;
+        hoverRevealed = !expanded && snap.Edge != TodoInboxDock.Edge.None && IsMouseOver;
+        renderedKey = null;
+        if (!expanded)
+        {
+            int count = renderedCount == int.MinValue ? TodoStore.CountTuckedOpenTodos(store.Items) : renderedCount;
+            Render(count);
+            UpdateLayout();
+        }
+        ApplyBounds(false);
     }
+
+    private void OnInboxMouseEnter()
+    {
+        hoverHideTimer.Stop();
+        if (expanded || dockedEdge == TodoInboxDock.Edge.None || pointer.Active) return;
+        if (hoverRevealed) return;
+        hoverRevealed = true;
+        AnimateDockState();
+    }
+
+    private void OnInboxMouseLeave()
+    {
+        if (expanded || dockedEdge == TodoInboxDock.Edge.None || pointer.Active) return;
+        hoverHideTimer.Stop();
+        hoverHideTimer.Start();
+    }
+
+    private void CollapseDockedToTab()
+    {
+        if (expanded || pointer.Active || IsMouseOver) return;
+        if (dockedEdge == TodoInboxDock.Edge.None || !hoverRevealed) return;
+        hoverRevealed = false;
+        AnimateDockState();
+    }
+
+    private void RevealDockedMiniForDrag()
+    {
+        hoverHideTimer.Stop();
+        hoverRevealed = true;
+        StopDockAnimation();
+        var work = CurrentWorkBox();
+        var mini = TodoInboxDock.MiniBounds(dockedEdge, AnchorLeft(), AnchorTop(), MiniWidth, MiniHeight, work);
+        renderedKey = null;
+        int count = renderedCount == int.MinValue ? TodoStore.CountTuckedOpenTodos(store.Items) : renderedCount;
+        Render(count);
+        Left = mini.Left;
+        Top = mini.Top;
+        Width = MiniWidth;
+        Height = MiniHeight;
+        MaxHeight = MiniHeight;
+    }
+
+    private double AnchorLeft() => preferences.TodoInboxLeft ?? Left;
+    private double AnchorTop() => preferences.TodoInboxTop ?? Top;
+
+    private void AnimateDockState()
+    {
+        var work = CurrentWorkBox(AnchorLeft(), AnchorTop(), MiniWidth, MiniHeight);
+        double fromLeft = Left;
+        double fromTop = Top;
+        double fromWidth = ActualWidth >= 1 ? ActualWidth : Width;
+        double fromHeight = ActualHeight >= 1 ? ActualHeight : Height;
+        renderedKey = null;
+        int count = renderedCount == int.MinValue ? TodoStore.CountTuckedOpenTodos(store.Items) : renderedCount;
+        Render(count);
+        var box = ShowsDockTab()
+            ? TodoInboxDock.TabBounds(dockedEdge, AnchorLeft(), AnchorTop(), MiniWidth, MiniHeight, work)
+            : TodoInboxDock.MiniBounds(dockedEdge, AnchorLeft(), AnchorTop(), MiniWidth, MiniHeight, work);
+        AnimateTo(box, fromLeft, fromTop, fromWidth, fromHeight);
+    }
+
+    private void StopDockAnimation()
+    {
+        BeginAnimation(LeftProperty, null);
+        BeginAnimation(TopProperty, null);
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+    }
+
+    private void AnimateTo(TodoInboxDock.Box box, double fromLeft, double fromTop, double fromWidth, double fromHeight)
+    {
+        StopDockAnimation();
+        if (Math.Abs(fromLeft - box.Left) < 0.5
+            && Math.Abs(fromTop - box.Top) < 0.5
+            && Math.Abs(fromWidth - box.Width) < 0.5
+            && Math.Abs(fromHeight - box.Height) < 0.5)
+        {
+            Left = box.Left;
+            Top = box.Top;
+            Width = box.Width;
+            Height = box.Height;
+            MaxHeight = box.Height;
+            return;
+        }
+
+        Left = box.Left;
+        Top = box.Top;
+        Width = box.Width;
+        Height = box.Height;
+        MaxHeight = Math.Max(fromHeight, box.Height);
+        var duration = TimeSpan.FromMilliseconds(TodoInboxDock.SlideMs);
+        int pending = 4;
+        void Finished(object? s, EventArgs e)
+        {
+            if (--pending > 0) return;
+            StopDockAnimation();
+            Left = box.Left;
+            Top = box.Top;
+            Width = box.Width;
+            Height = box.Height;
+            MaxHeight = box.Height;
+        }
+
+        void Run(DependencyProperty property, double from, double to)
+        {
+            var anim = new DoubleAnimation(from, to, duration)
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            };
+            anim.Completed += Finished;
+            BeginAnimation(property, anim);
+        }
+
+        Run(LeftProperty, fromLeft, box.Left);
+        Run(TopProperty, fromTop, box.Top);
+        Run(WidthProperty, fromWidth, box.Width);
+        Run(HeightProperty, fromHeight, box.Height);
+    }
+
+    private CompanionTodoSnap.ScreenBox CurrentWorkBox() =>
+        CurrentWorkBox(
+            Left,
+            Top,
+            ActualWidth >= 1 ? ActualWidth : Width,
+            ActualHeight >= 1 ? ActualHeight : Height);
+
+    private CompanionTodoSnap.ScreenBox CurrentWorkBox(double left, double top, double width, double height)
+    {
+        if (width < 1) width = MiniWidth;
+        if (height < 1) height = MiniHeight;
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int px = (int)Math.Round((left + width / 2) * dpi.DpiScaleX);
+            int py = (int)Math.Round((top + height / 2) * dpi.DpiScaleY);
+            if (CompanionNative.TryGetMonitorWorkAreaFromPoint(px, py, out var work))
+                return ToScreenBox(LogicalWorkArea(work, dpi));
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && CompanionNative.TryGetMonitorWorkAreaFromWindow(hwnd, out work))
+                return ToScreenBox(LogicalWorkArea(work, dpi));
+        }
+        catch { }
+        return ToScreenBox(primaryWorkArea());
+    }
+
+    private static Rect LogicalWorkArea(CompanionNative.Rect pixels, DpiScale dpi) =>
+        new(pixels.Left / dpi.DpiScaleX, pixels.Top / dpi.DpiScaleY,
+            (pixels.Right - pixels.Left) / dpi.DpiScaleX, (pixels.Bottom - pixels.Top) / dpi.DpiScaleY);
+
+    private static CompanionTodoSnap.ScreenBox ToScreenBox(Rect area) =>
+        new(area.Left, area.Top, area.Width, area.Height);
 
     private bool TryCursorLogical(out double x, out double y)
     {

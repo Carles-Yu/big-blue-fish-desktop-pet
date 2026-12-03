@@ -112,6 +112,114 @@ internal static class TodoInboxChecks
         Check(TodoInboxPointer.RestoreHiddenByMasterSwitchMessage.Contains("就会出现在桌面"), "Prompt says the item appears after the switch is turned on");
         Check(!TodoInboxPointer.RestoreHiddenByMasterSwitchMessage.Contains("再把这条待办贴回"), "Prompt does not ask the user to paste again");
 
+        checks += RunDockChecks();
+        return checks;
+    }
+
+    private static int RunDockChecks()
+    {
+        int checks = 0;
+        void Check(bool condition, string label) { if (!condition) throw new Exception("Todo inbox dock verification failed: " + label); checks++; }
+
+        const double miniW = 118;
+        const double miniH = 36;
+        // 1920x1080 screen with a 40px taskbar at the bottom: work area is 1040 tall.
+        var work = new CompanionTodoSnap.ScreenBox(0, 0, 1920, 1040);
+
+        Check(TodoInboxDock.SnapThreshold <= 16, "Snap threshold does not swallow the default 16px margin");
+        Check(TodoInboxDock.InferThreshold < 16, "Infer threshold stays below the default mini margin");
+        Check(TodoInboxDock.TabWidth < miniW && TodoInboxDock.TabHeight <= miniH, "The docked tab is smaller than the mini bar");
+
+        double defaultLeft = 1600;
+        double defaultTop = work.Bottom - miniH - 16;
+        Check(TodoInboxDock.InferEdge(defaultLeft, defaultTop, miniW, miniH, work) == TodoInboxDock.Edge.None,
+            "A bar sitting at the default 16px margin is not docked after restart");
+
+        var noSnap = TodoInboxDock.SnapOnRelease(defaultLeft, defaultTop, miniW, miniH, work);
+        Check(noSnap.Edge == TodoInboxDock.Edge.None && noSnap.Left == defaultLeft && noSnap.Top == defaultTop,
+            "Releasing at the default 16px margin does not dock or move the bar");
+
+        Check(TodoInboxDock.InferEdge(work.Right - miniW, 400, miniW, miniH, work) == TodoInboxDock.Edge.Right, "Flush right infers right dock");
+        Check(TodoInboxDock.InferEdge(work.Left, 400, miniW, miniH, work) == TodoInboxDock.Edge.Left, "Flush left infers left dock");
+        Check(TodoInboxDock.InferEdge(200, work.Top, miniW, miniH, work) == TodoInboxDock.Edge.Top, "Flush top infers top dock");
+        Check(TodoInboxDock.InferEdge(200, work.Bottom - miniH, miniW, miniH, work) == TodoInboxDock.Edge.Bottom, "Flush bottom infers bottom dock");
+        Check(TodoInboxDock.InferEdge(work.Right - miniW - 7, 400, miniW, miniH, work) == TodoInboxDock.Edge.Right, "A 7px gap still infers as docked");
+        Check(TodoInboxDock.InferEdge(work.Right - miniW - 9, 400, miniW, miniH, work) == TodoInboxDock.Edge.None, "A 9px gap is not docked after restart");
+
+        var nearRight = TodoInboxDock.SnapOnRelease(work.Right - miniW - 12, 500, miniW, miniH, work);
+        Check(nearRight.Edge == TodoInboxDock.Edge.Right && nearRight.Left == work.Right - miniW && nearRight.Top == 500,
+            "Releasing 12px from the right edge docks flush to the work area");
+
+        var nearBottom = TodoInboxDock.SnapOnRelease(300, work.Bottom - miniH - 10, miniW, miniH, work);
+        Check(nearBottom.Edge == TodoInboxDock.Edge.Bottom && nearBottom.Top == work.Bottom - miniH,
+            "Releasing near the work-area bottom docks there, not under the taskbar");
+
+        // Old clamp allowed only 60px of the bar to remain on-screen.
+        var clipped = TodoInboxDock.SnapOnRelease(work.Right - 60, 200, miniW, miniH, work);
+        Check(clipped.Edge == TodoInboxDock.Edge.None, "A bar hanging 58px past the edge is too far to dock");
+        Check(clipped.Left == work.Right - miniW && clipped.Top == 200, "A hanging bar is pulled fully inside the work area");
+        Check(clipped.Left + miniW <= work.Right && clipped.Left >= work.Left, "The recovered bar is not clipped to 60px");
+
+        var offScreen = TodoInboxDock.ClampInside(work.Right - 60, work.Bottom + 20, miniW, miniH, work);
+        Check(offScreen.Left == work.Right - miniW && offScreen.Top == work.Bottom - miniH,
+            "ClampInside keeps the whole mini bar in the work area, never under the taskbar");
+
+        var rightTab = TodoInboxDock.TabBounds(TodoInboxDock.Edge.Right, work.Right - miniW, 480, miniW, miniH, work);
+        Check(rightTab.Width == TodoInboxDock.TabWidth && rightTab.Height == TodoInboxDock.TabHeight, "Right tab uses the compact size");
+        Check(rightTab.Right == work.Right && rightTab.Left == work.Right - TodoInboxDock.TabWidth, "Right tab sits flush on the work-area edge");
+        Check(rightTab.Top == 480 && TodoInboxDock.IsFullyInside(rightTab, work), "Right tab stays fully visible inside the work area");
+
+        var bottomTab = TodoInboxDock.TabBounds(TodoInboxDock.Edge.Bottom, 400, work.Bottom - miniH, miniW, miniH, work);
+        Check(bottomTab.Bottom == work.Bottom && bottomTab.Bottom <= 1040, "Bottom tab sits on the work-area edge, not the taskbar");
+        Check(TodoInboxDock.IsFullyInside(bottomTab, work), "Bottom tab is fully inside the work area");
+
+        var leftTab = TodoInboxDock.TabBounds(TodoInboxDock.Edge.Left, work.Left, 300, miniW, miniH, work);
+        Check(leftTab.Left == work.Left && leftTab.Width == TodoInboxDock.TabWidth, "Left tab sits flush on the left work-area edge");
+
+        var topTab = TodoInboxDock.TabBounds(TodoInboxDock.Edge.Top, 400, work.Top, miniW, miniH, work);
+        Check(topTab.Top == work.Top && topTab.Width == TodoInboxDock.TabWidth, "Top tab sits flush on the top work-area edge");
+
+        var revealed = TodoInboxDock.MiniBounds(TodoInboxDock.Edge.Right, work.Right - miniW, 480, miniW, miniH, work);
+        Check(revealed.Left == work.Right - miniW && revealed.Width == miniW && revealed.Right == work.Right,
+            "Hovering a right-docked tab slides out the full mini bar inward");
+        Check(TodoInboxDock.IsFullyInside(revealed, work), "The revealed mini bar is fully visible and not clipped");
+
+        var freeMini = TodoInboxDock.MiniBounds(TodoInboxDock.Edge.None, defaultLeft, defaultTop, miniW, miniH, work);
+        Check(freeMini.Left == defaultLeft && freeMini.Top == defaultTop && freeMini.Width == miniW,
+            "An undocked mini bar keeps its free position");
+
+        var rightOpen = TodoInboxDock.ExpandedBounds(
+            TodoInboxDock.Edge.Right, work.Right - miniW, 500, miniW, miniH, 320, 200, work, false, false);
+        Check(rightOpen.ExpandLeft && !rightOpen.ExpandUp, "A right-docked inbox opens inward to the left");
+        Check(rightOpen.Bounds.Right == work.Right && rightOpen.Bounds.Left == work.Right - 320,
+            "The expanded panel stays flush to the right work-area edge");
+        Check(rightOpen.Bounds.Top == 500 && TodoInboxDock.IsFullyInside(rightOpen.Bounds, work),
+            "The expanded panel stays inside the work area");
+
+        var leftOpen = TodoInboxDock.ExpandedBounds(
+            TodoInboxDock.Edge.Left, work.Left, 100, miniW, miniH, 320, 200, work, true, true);
+        Check(!leftOpen.ExpandLeft && leftOpen.Bounds.Left == work.Left, "A left-docked inbox opens inward to the right");
+
+        var topOpen = TodoInboxDock.ExpandedBounds(
+            TodoInboxDock.Edge.Top, 200, work.Top, miniW, miniH, 320, 200, work, true, true);
+        Check(!topOpen.ExpandUp && topOpen.Bounds.Top == work.Top, "A top-docked inbox opens downward, inward");
+
+        var bottomOpen = TodoInboxDock.ExpandedBounds(
+            TodoInboxDock.Edge.Bottom, 200, work.Bottom - miniH, miniW, miniH, 320, 400, work, true, false);
+        Check(bottomOpen.ExpandUp && bottomOpen.Bounds.Bottom == work.Bottom,
+            "A bottom-docked inbox opens upward and stays above the taskbar");
+        Check(bottomOpen.Bounds.Top == work.Bottom - 400 && TodoInboxDock.IsFullyInside(bottomOpen.Bounds, work),
+            "The bottom-expanded panel is fully inside the work area");
+
+        var tall = TodoInboxDock.ExpandedBounds(
+            TodoInboxDock.Edge.Bottom, 200, work.Bottom - miniH, miniW, miniH, 320, 2000, work, true, false);
+        Check(tall.Bounds.Height == work.Height && tall.Bounds.Top == work.Top && tall.Bounds.Bottom == work.Bottom,
+            "A panel taller than the work area is capped to the work area");
+
+        var corner = TodoInboxDock.SnapOnRelease(work.Right - miniW + 8, work.Bottom - miniH + 8, miniW, miniH, work);
+        Check(corner.Edge == TodoInboxDock.Edge.Right, "An equal corner snap prefers the horizontal edge");
+        Check(corner.Left == work.Right - miniW, "The preferred horizontal snap is flush to the right edge");
+
         return checks;
     }
 }
