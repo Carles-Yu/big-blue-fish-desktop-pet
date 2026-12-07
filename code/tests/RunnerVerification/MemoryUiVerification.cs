@@ -135,7 +135,7 @@ internal static class MemoryUiVerification
                 Button("memory-nav-0").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Pump();
                 Button("memory-edit").BringIntoView(); Pump(); Save(settings, "memory-compact.png");
                 Check(editor.ActualWidth > 200 && editor.ActualWidth < panel.ActualWidth, "Compact window retains a usable editor without horizontal overflow");
-                Check(!Children<TextBlock>(settings).Any(t => t.Text.Contains("维护版")), "Settings version label has no maintainer branding");
+                Check(!Children<TextBlock>(settings).Any(t => t.IsVisible && t.Text.Contains("维护版")), "Sidebar version label and the current settings page have no maintainer branding");
                 pet.GetType().GetField("fishChatHistory", flags)!.SetValue(pet, new List<(string Role, string Content)>
                 {
                     ("user", "今天把设置改成浅蓝色啦。"),

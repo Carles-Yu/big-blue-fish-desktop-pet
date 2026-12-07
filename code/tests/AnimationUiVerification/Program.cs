@@ -286,7 +286,7 @@ internal static class Program
             Invoke(w,"OpenCompanionSettings");Pump(150);
             var settings=(Window)Read(w,"companionSettings");
             var buttons=Children<Button>(settings).ToArray();
-            var navigation=buttons.Where(b=>new[]{"陪伴与外观","说话与天气","模型与供电"}.Contains(b.Content?.ToString())).ToArray();
+            var navigation=buttons.Where(b=>new[]{"桌宠","说话与天气","模型与供电"}.Contains(b.Content?.ToString())).ToArray();
             Check(navigation.Length==3,"settings navigation");
             for(int i=0;i<3;i++)
             {
@@ -309,6 +309,7 @@ internal static class Program
                 Check(w.OwnedWindows.Cast<Window>().Any(p=>p.Title=="蓝色大肥鱼 · 对话"&&p.IsVisible),"separate bubble visible "+scale);
             }
             settings.Width=680;settings.Height=450;Pump(100);
+            Children<Button>(settings).Single(b=>b.Content?.ToString()=="桌面便签").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump(50);
             Render((Visual)settings.Content,"settings-small.png",(int)settings.ActualWidth,(int)settings.ActualHeight);
             Check(Children<ScrollViewer>(settings).Any(v=>v.IsVisible&&v.ExtentHeight>v.ViewportHeight),"small settings can scroll");
             settings.Close();Console.WriteLine("Settings navigation, persistence, scaling and scroll verified.");Set(prefs,"Scale",1.0);Invoke(w,"ApplyCompanionScale",false);w.Left=500;w.Top=250;Invoke(w,"ClampCompanion");
