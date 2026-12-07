@@ -10,7 +10,7 @@ using System.Windows.Media.Effects;
 
 namespace BigBlueFish.Windows;
 
-internal sealed record TodoNoteAppearance(bool Topmost, double Opacity, double FontSize);
+internal sealed record TodoNoteAppearance(bool Topmost, double Opacity, double FontSize, string Preset);
 
 // One independent, non-activating, draggable sticky note per todo. Ticking a box only ticks it;
 // unlike the task-end notice cards, clicking a note never dismisses it. Dismiss and pin are explicit.
@@ -92,8 +92,17 @@ internal sealed class CompanionTodoNote : Window
 
         double size = appearance.FontSize;
         bool isMemo = item.Kind == TodoStore.MemoKind;
-        var ink = new SolidColorBrush(item.Completed ? DoneInk : Blue);
+        string preset = TodoNoteAppearancePreset.Normalize(appearance.Preset);
+        var inkColor = FromArgb(TodoNoteAppearancePreset.InkArgb(preset));
+        var doneInkColor = FromArgb(TodoNoteAppearancePreset.DoneInkArgb(preset));
+        var cardColor = FromArgb(TodoNoteAppearancePreset.CardArgb(preset));
+        var borderColor = FromArgb(TodoNoteAppearancePreset.BorderArgb(preset));
+        var ink = new SolidColorBrush(item.Completed ? doneInkColor : inkColor);
         var body = new StackPanel();
+        // Transparent cards keep solid ink; a soft white halo keeps text readable on busy wallpapers
+        // without touching Window.Opacity (that still belongs to 便签透明度 alone).
+        if (TodoNoteAppearancePreset.IsTransparent(preset))
+            body.Effect = new DropShadowEffect { Color = Colors.White, BlurRadius = 6, ShadowDepth = 0, Opacity = .92 };
 
         var header = new DockPanel { LastChildFill = true };
         var check = Box(item.Completed, "完成：" + item.Title, done => Run(() => store.SetCompleted(item.Id, done)));
@@ -180,7 +189,7 @@ internal sealed class CompanionTodoNote : Window
                 row.Children.Add(new TextBlock
                 {
                     Text = subtask.Title, FontSize = size * .92, TextWrapping = TextWrapping.Wrap,
-                    Foreground = new SolidColorBrush(subtask.Done || item.Completed ? DoneInk : Blue),
+                    Foreground = new SolidColorBrush(subtask.Done || item.Completed ? doneInkColor : inkColor),
                     TextDecorations = subtask.Done ? TextDecorations.Strikethrough : null
                 });
                 body.Children.Add(row);
@@ -192,12 +201,19 @@ internal sealed class CompanionTodoNote : Window
             CornerRadius = new CornerRadius(18),
             Padding = new Thickness(14, 11, 12, 12),
             Margin = new Thickness(8),
-            Background = new SolidColorBrush(Cream),
-            BorderBrush = new SolidColorBrush(Blue),
+            Background = new SolidColorBrush(cardColor),
+            BorderBrush = new SolidColorBrush(borderColor),
             BorderThickness = new Thickness(1.5),
             Child = body,
             Cursor = Cursors.SizeAll,
-            Effect = new DropShadowEffect { Color = Blue, BlurRadius = 12, ShadowDepth = 1, Direction = 270, Opacity = .16 },
+            Effect = TodoNoteAppearancePreset.IsTransparent(preset)
+                ? null
+                : new DropShadowEffect
+                {
+                    Color = TodoNoteAppearancePreset.IsDark(preset) ? Color.FromRgb(8, 10, 16) : Blue,
+                    BlurRadius = 12, ShadowDepth = 1, Direction = 270,
+                    Opacity = TodoNoteAppearancePreset.IsDark(preset) ? .28 : .16
+                },
             ContextMenu = Menu()
         };
         // Custom drag so snap can run on the path without fighting DragMove, and without activating the window.
@@ -281,6 +297,12 @@ internal sealed class CompanionTodoNote : Window
         x = point.X / dpi.DpiScaleX;
         y = point.Y / dpi.DpiScaleY;
         return true;
+    }
+
+    private static Color FromArgb(uint argb)
+    {
+        var (a, r, g, b) = TodoNoteAppearancePreset.Parts(argb);
+        return Color.FromArgb(a, r, g, b);
     }
 
     private CheckBox Box(bool value, string name, Action<bool> change)

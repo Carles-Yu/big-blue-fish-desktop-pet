@@ -66,6 +66,7 @@ internal sealed class CompanionPreferences
     public bool TodoNotesVisible { get; set; } = true;
     public bool TodoNotesTopmost { get; set; } = true;
     public double TodoNotesOpacity { get; set; } = .95;
+    public string TodoNotesAppearance { get; set; } = TodoNoteAppearancePreset.CreamPaper;
     public double TodoNotesFontSize { get; set; } = 18;
     public bool TodoNotesShowOnFullscreen { get; set; }
     public bool TodoNotesClickThrough { get; set; }
@@ -165,6 +166,7 @@ internal sealed class CompanionPreferences
                     s.BubbleDurationIndex = Math.Clamp(s.BubbleDurationIndex, 0, BubbleDurations.Length - 1);
                     s.WeatherRegionCode = CompanionRegions.District(s.WeatherRegionCode).Code;
                     s.TodoNotesOpacity = double.IsFinite(s.TodoNotesOpacity) ? Math.Clamp(s.TodoNotesOpacity, .4, 1) : .95;
+                    s.TodoNotesAppearance = TodoNoteAppearancePreset.Normalize(s.TodoNotesAppearance);
                     s.TodoNotesFontSize = double.IsFinite(s.TodoNotesFontSize) ? Math.Clamp(s.TodoNotesFontSize, 14, 28) : 18;
                     s.TodoNotesClickThroughHotkey = TodoClickThrough.Normalize(s.TodoNotesClickThroughHotkey);
                     return Initialize(s);

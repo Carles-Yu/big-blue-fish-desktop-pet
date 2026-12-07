@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net;
@@ -54,13 +54,23 @@ internal static class Program
         Check(!fresh.TodoNotesClickThrough && string.IsNullOrEmpty(fresh.TodoNotesClickThroughHotkey),
             "Click-through defaults off and the hotkey stays unbound");
         Check(fresh.TodoNotesOpacity == .95, "Click-through default does not alter note opacity");
+        Check(fresh.TodoNotesAppearance == BigBlueFish.Todos.TodoNoteAppearancePreset.CreamPaper,
+            "Note appearance defaults to cream paper");
         var opacity = fresh.TodoNotesOpacity;
         fresh.TodoNotesClickThrough = true;
         fresh.TodoNotesClickThroughHotkey = "Ctrl+Shift+F7";
+        fresh.TodoNotesAppearance = BigBlueFish.Todos.TodoNoteAppearancePreset.Transparent;
         var again = System.Text.Json.JsonSerializer.Deserialize<CompanionPreferences>(
             System.Text.Json.JsonSerializer.Serialize(fresh))!;
         Check(again.TodoNotesClickThrough && again.TodoNotesClickThroughHotkey == "Ctrl+Shift+F7" && again.TodoNotesOpacity == opacity,
             "Click-through and hotkey persist without changing opacity");
+        Check(again.TodoNotesAppearance == BigBlueFish.Todos.TodoNoteAppearancePreset.Transparent && again.TodoNotesOpacity == opacity,
+            "Appearance preset persists without changing opacity");
+        again.TodoNotesAppearance = BigBlueFish.Todos.TodoNoteAppearancePreset.DarkContrast;
+        var dark = System.Text.Json.JsonSerializer.Deserialize<CompanionPreferences>(
+            System.Text.Json.JsonSerializer.Serialize(again))!;
+        Check(dark.TodoNotesAppearance == BigBlueFish.Todos.TodoNoteAppearancePreset.DarkContrast && dark.TodoNotesOpacity == opacity,
+            "Dark contrast preset persists without changing opacity");
         return 0;
     }
 

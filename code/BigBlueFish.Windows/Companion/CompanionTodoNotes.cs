@@ -70,7 +70,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { todoRefreshQueued = false; RefreshTodoNotes(); todoInbox?.Sync(); });
     }
 
-    private TodoNoteAppearance TodoAppearance => new(preferences.TodoNotesTopmost, preferences.TodoNotesOpacity, preferences.TodoNotesFontSize);
+    private TodoNoteAppearance TodoAppearance => new(preferences.TodoNotesTopmost, preferences.TodoNotesOpacity, preferences.TodoNotesFontSize, preferences.TodoNotesAppearance);
 
     private bool TodoNotesShouldShow(bool fullscreen) => preferences.TodoNotesVisible && (!fullscreen || preferences.TodoNotesShowOnFullscreen);
 
@@ -359,6 +359,37 @@ public partial class MainWindow : ICompanionTodoSnapHost
             panel.Children.Add(label); panel.Children.Add(slider);
             return slider;
         }
+        panel.Children.Add(new TextBlock { Text = "便签外观", Margin = new Thickness(0, 12, 0, 4) });
+        var appearanceRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+        string currentLook = TodoNoteAppearancePreset.Normalize(preferences.TodoNotesAppearance);
+        void AppearancePreset(string label, string value)
+        {
+            var radio = new RadioButton
+            {
+                Content = label,
+                GroupName = "TodoNoteAppearance",
+                IsChecked = currentLook == value,
+                Margin = new Thickness(0, 0, 16, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            radio.Checked += (_, _) =>
+            {
+                if (radio.IsChecked != true) return;
+                preferences.TodoNotesAppearance = value;
+                SaveCompanion();
+                RefreshTodoNotes();
+            };
+            appearanceRow.Children.Add(radio);
+        }
+        AppearancePreset("奶油纸", TodoNoteAppearancePreset.CreamPaper);
+        AppearancePreset("透明底", TodoNoteAppearancePreset.Transparent);
+        AppearancePreset("深色撞色", TodoNoteAppearancePreset.DarkContrast);
+        panel.Children.Add(appearanceRow);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "只改变桌面便签的底色和字色；收纳箱仍是奶油底。透明底不会改「便签透明度」。",
+            Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
+        });
         Range("便签透明度", v => $"{v:P0}", .4, 1, .05, preferences.TodoNotesOpacity, v => preferences.TodoNotesOpacity = Math.Round(v, 2));
         Range("便签字号", v => $"{v:0}", 14, 28, 1, preferences.TodoNotesFontSize, v => preferences.TodoNotesFontSize = Math.Round(v));
         var open = todoStore?.Items.Count(i => !i.Completed) ?? 0;
