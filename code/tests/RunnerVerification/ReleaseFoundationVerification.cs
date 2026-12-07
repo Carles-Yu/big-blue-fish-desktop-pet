@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -30,6 +30,12 @@ internal static class ReleaseFoundationVerification
         Directory.CreateDirectory(directory);
         Check(ReleaseIdentity.Repository == "https://github.com/Carles-Yu/big-blue-fish-desktop-pet", "fork identity");
         Check(ReleaseIdentity.Description.Contains("黎玊维护版") && ReleaseIdentity.Description.Contains("1.1.0"), "version and maintainer metadata");
+        Check(ReleaseIdentity.SanitizeCommit("21cdb4d") == "21cdb4d", "valid commit kept");
+        Check(ReleaseIdentity.SanitizeCommit("fatal: cannot change to F:/github/missing") == "未知", "fatal commit sanitized");
+        Check(ReleaseIdentity.SanitizeCommit("fatal: cannot change to the repo path" + Environment.NewLine + "rev-parse --short HEAD: Invalid argument") == "未知", "rev-parse error sanitized");
+        Check(ReleaseIdentity.SanitizeCommit("") == "未知" && ReleaseIdentity.SanitizeCommit(null) == "未知", "empty commit sanitized");
+        Check(!ReleaseIdentity.Description.Contains("fatal:", StringComparison.OrdinalIgnoreCase), "description never shows git fatal");
+
         Check(UpdateService.LatestUrl.Contains("/Carles-Yu/"), "update source never upstream");
 #if COMPANION_SAFE
         string prefix = "BigBlueFish-v1.2.0-Safe-";
