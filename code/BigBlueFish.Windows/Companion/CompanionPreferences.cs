@@ -49,6 +49,8 @@ internal sealed class CompanionPreferences
     public bool CursorTaskNotices { get; set; } = true;
     public bool CodexTaskNotices { get; set; } = true;
     public bool GeminiTaskNotices { get; set; } = true;
+    public bool AgentWorkbenchEnabled { get; set; } = true;
+    public bool AgentAnimations { get; set; } = true;
     public bool SaveTaskSummaries { get; set; }
     public bool McpTaskNotices { get; set; } = true;
     public DateTimeOffset? TaskNoticeMuteUntilUtc { get; set; }

@@ -37,6 +37,9 @@ public partial class MainWindow
         controls.Children.Add(all);
         controls.Children.Add(readAll);
         var detail = new Button { Content = "查看详情", Margin = new Thickness(8,0,0,0) };
+        var board = new Button { Content = "工作台", Margin = new Thickness(8,0,0,0) };
+        board.Click += (_,_) => OpenWorkbench();
+        controls.Children.Add(board);
         controls.Children.Add(detail);
         var status = new TextBlock { Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(status, Dock.Top);
@@ -113,9 +116,10 @@ public partial class MainWindow
 
         void Refresh()
         {
+            board.Visibility = preferences.AgentWorkbenchEnabled ? Visibility.Visible : Visibility.Collapsed;
             var history = taskNoticeStore?.Items ?? [];
             var rows = history.Where(item => all.IsChecked == true || !item.Read).Select(item => new NoticeRow(
-                item.Id, item.Tool, item.ProjectName ?? "", item.Status, TaskNotice.LocalTime(item.CreatedAt),
+                item.Id, item.Source ?? item.Tool, item.ProjectName ?? "", item.Status, TaskNotice.LocalTime(item.CreatedAt),
                 item.Read ? "已读" : "未读", item.SessionKey?.ShortLabel)).ToArray();
             if (rows.Any(row => row.Session != null))
             {

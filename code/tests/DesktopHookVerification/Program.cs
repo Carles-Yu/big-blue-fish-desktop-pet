@@ -226,6 +226,37 @@ try
     Check(!paired.Enqueue(TaskNoticeStore.McpTool,"title","已完成",TaskNoticeSourceKind.McpNotifyTask,new("s","t"),"Codex","1","detail")
         && paired.Items.Single().Summary == "detail", "explicit cross-channel match");
     Check(paired.Enqueue(TaskNoticeStore.McpTool,"title","已完成",TaskNoticeSourceKind.McpNotifyTask,new("s"),"Codex","2"), "session alone insufficient");
+    var history = new TaskNoticeStore(path+".history",()=>now);
+    var work = new AgentTaskStore(path+".active",history,()=>now);
+    var key = new TaskNoticeSessionKey("codex-session","turn");
+    Check(work.Report("Codex","one","first","running",session:key,message:"secret").Accepted &&
+        !File.ReadAllText(path+".active").Contains("secret"), "volatile summary");
+    work.Report("Codex","two","second","running");
+    Check(work.Active.Count == 2 && history.Items.Count == 0,"concurrent work without notices");
+    Check(work.Report("Codex","one","first","waiting_user").Notify &&
+        !work.Report("Codex","one","first","waiting_user").Notify, "one waiting notification");
+    Check(work.FinishHook("Codex","project","已完成",key,null) && work.Active.Single().Id == "two" &&
+        history.Items.Count(x => !x.Read) == 1, "hook closes matching task and resolves waiting");
+    Check(!work.Report("Codex","one","first","running").Accepted, "terminal is final");
+    now = now.AddMinutes(31);
+    Check(work.Expire() && work.Active.Single().Status == "unknown","timeout unknown");
+    work.Report("Codex","two","second","running");
+    work = new AgentTaskStore(path+".active",history,()=>now);
+    Check(work.Active.Single().Status == "unknown","restart unknown");
+    var other = new TaskNoticeSessionKey("other","second");
+    work.Report("Codex","two","second","failed",session:other);
+    Check(!work.FinishHook("Codex","other","未能完成",other,null) && work.Active.Count == 0, "MCP before hook");
+    Check(work.Report("Cursor","two","cursor","running").Accepted, "source namespace");
+    Check(work.FinishHook("Cursor","other","已完成",null,null) && work.Active.Count == 1, "uncorrelated hook stays separate");
+    Check(!work.Report("Cursor","two","cursor","cancelled",notify:false).Notify && history.Items[0].Read,"disabled notifications silent");
+    var sharedTurn = new TaskNoticeSessionKey("common","round");
+    work.Report("Codex","child1","one","running",session:sharedTurn);
+    work.Report("Codex","child2","two","running",session:sharedTurn);
+    work.FinishHook("Codex","project","已完成",sharedTurn,null);
+    Check(work.Active.Count == 2 && work.Report("Codex","child1","one","running").Accepted, "ambiguous hook leaves both tasks active");
+    work = new AgentTaskStore(path+".active",history,()=>now);
+    Check(work.Active.Count == 2 && work.Active.All(t => t.Status == "unknown"), "ambiguous hook remains separate after restart");
+    now = now.AddMinutes(-31);
     var notices = new TaskNoticeStore(path, () => now);
     notices.SaveHookConfigs(new() { ["Cursor"] = "已创建。", ["Codex"] = "无需改动。", ["Gemini"] = "写入失败。" });
     Check(notices.HookConfig("Cursor") == "已创建。" && notices.EventStatus("Cursor") == "尚未收到过事件",

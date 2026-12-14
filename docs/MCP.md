@@ -35,7 +35,7 @@ MCP 开启期间，连接者可以取得屏幕截图、读取和修改允许的�
 {"name":"update_settings","arguments":{"settings":{"AnimationIntervalSeconds":60}}}
 ```
 
-基础九个工具为 `get_settings`、`update_settings`、`list_actions`、`capture_foreground`、`capture_screen`、`play_action`、`interrupt_action`、`say`、`say_next`。Windows 标准版另有 `notify_task`、`ask_user` 以及待办便签工具 `add_todo`、`update_todo`、`list_todos`、`complete_todo`，共 15 个；Linux 仍发布基础 9 个。无参数工具传 `{}`。不要添加未定义的参数。
+基础九个工具为 `get_settings`、`update_settings`、`list_actions`、`capture_foreground`、`capture_screen`、`play_action`、`interrupt_action`、`say`、`say_next`。Windows 标准版另有 `notify_task`、`ask_user` 以及待办便签工具 `add_todo`、`update_todo`、`list_todos`、`complete_todo`，以及 `report_task_status`，共 16 个；Linux 仍发布基础 9 个。无参数工具传 `{}`。不要添加未定义的参数。
 
 普通工具数据在 `result.content[0].text` 内，是一个 **JSON 字符串**。SDK 提供文本内容块后，还需要对该文本做一次 JSON 解析。当前工具不返回 `structuredContent`，也没有 `outputSchema`。截图工具额外返回标准 `image` 内容块，详情见截图一节。
 
@@ -255,6 +255,18 @@ Windows 位置字段是 `Left`、`Top`，Linux 为 `X`、`Y`；它们描述角�
 标准消息形式参考 MCP 官方的[工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)、[日志](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging)和[资源](https://modelcontextprotocol.io/specification/2025-11-25/server/resources)规格。本文的平台限制、调度与状态字段以本项目当前实现为准。
 
 ## Windows 基础监工（2026-10-27）
+
+### Windows 工作台状态上报
+
+`report_task_status` 必须提供 `source`（最多 60 字符）、`task_id`（160）、`title`（120）以及 `status`。可选字段为 `project`（120）、`message`（2000）、`session_id` 和 `turn_id`（各 160）。来源大小写不敏感，任务 ID 区分大小写。有效状态为 running、waiting_user、completed、failed、cancelled、interrupted、ended、unknown。返回 accepted、task_id、status。重复结束或迟到的运行上报返回 accepted=false 和已有状态。上报不会批准任何操作。
+
+```json
+{"name":"report_task_status","arguments":{"source":"Codex","task_id":"fish-review-01","title":"验证提醒","project":"鱼鱼","status":"running"}}
+```
+
+参考[客户端规则和验证步骤](WORKBENCH.md)。此工具仅在 Windows 标准版工作台工具列表中提供。
+
+### 原有通知与提问
 
 第一版依赖 Agent 主动调用 notify_task / ask_user，不拦截宿主原生审批。Windows 现已通过官方钩子自动提醒任务结束：Gemini / Antigravity 只提醒已确认的桌面任务循环结束（完全空闲且路径可区分桌面与命令行）；Cursor 和 Codex 在官方钩子报任务结束时也会提醒，即使还不能区分桌面与命令行，因此命令行任务也可能弹出。这些提醒和 MCP notify_task 共用任务通知收件箱与左上角覆盖层。点卡片将其收起并标为已读，收件箱仍保留记录。不会观察命令行输出、日志或界面。Linux 仍不自动监测原生任务。无需 DSH，无需内置模型，不额外调用模型。连接两边 MCP 后，可在各自 Agent 规则中约定：真正完成或失败时仍可调用 notify_task；有需要用户决定或填写的问题时调用 ask_user 并等待实际结果。
 

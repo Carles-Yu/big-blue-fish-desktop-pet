@@ -77,14 +77,14 @@ server.Dispose();
 await second.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
 Check(second.HasExited, "Disabling service disconnects bridge");
 
-// Windows server with todo sticky note tools exposes 15 tools and passes clientInfo.name.
+// Windows server with todo sticky note tools exposes 16 tools and passes clientInfo.name.
 var todoPipe = "BigBlueFish.TodoVerification." + Guid.NewGuid().ToString("N");
 string? seenClient = null;
 using var todoServer = new ControlServer((name, callArgs, token) =>
 {
     seenClient = ControlServer.CurrentClientName;
     return Task.FromResult(ControlTools.Text(new { name, callArgs, client = seenClient }));
-}, todoPipe, [.. ControlTools.Definitions, .. ControlTools.TodoDefinitions]);
+}, todoPipe, [.. ControlTools.Definitions, .. ControlTools.TodoDefinitions, .. ControlTools.WorkbenchDefinitions]);
 using var todoProc = Process.Start(new ProcessStartInfo(bridge) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
     ArgumentList = { "--pipe", todoPipe } })!;
 async Task<JsonElement> TodoReq(int id, string method, object? parameters = null)
@@ -103,11 +103,15 @@ Check(todoInit.GetProperty("result").GetProperty("instructions").GetString()!.Co
 await todoProc.StandardInput.WriteLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
 var todoList = await TodoReq(2, "tools/list");
 var todoTools = todoList.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-Check(todoTools.Length == 15, "Windows server exposes 15 tools including 4 todo tools");
+Check(todoTools.Length == 16, "Windows server exposes 16 tools including 4 todo tools");
 foreach (var t in new[] { "add_todo", "update_todo", "list_todos", "complete_todo" })
     Check(todoTools.Any(x => x.GetProperty("name").GetString() == t), "Todo tool listed: " + t);
 var todoCall = await TodoReq(3, "tools/call", new { name = "add_todo", arguments = new { title = "写文档" } });
 Check(todoCall.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!.Contains("Codex") && seenClient == "Codex", "Client name propagated to todo tool");
+Check(todoTools.Any(t => t.GetProperty("name").GetString() == "report_task_status") &&
+    todoInit.GetProperty("result").GetProperty("instructions").GetString()!.Contains("report_task_status"), "Workbench advertised");
+var report = await TodoReq(4, "tools/call", new { name="report_task_status", arguments=new { task_id="id",source="Codex",title="任务",status="running" } });
+Check(report.ToString().Contains("running"), "Status passes through bridge");
 todoProc.StandardInput.Close();
 await todoProc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
 todoServer.Dispose();

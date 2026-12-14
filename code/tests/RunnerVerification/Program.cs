@@ -87,6 +87,7 @@ internal static class Program
             if (args[0] == "--codex-quota") return await CodexQuotaVerification.Run(args[1], args.Contains("--live"));
             if (args[0] == "--cursor-quota") return await CursorQuotaVerification.Run(args.Contains("--live"));
             if (args[0] == "--gemini-quota") return await GeminiQuotaVerification.Run(args.Contains("--live"));
+            if (args[0] == "--workbench-pipe") return WorkbenchFixture.Run(args[1],args[2]);
             if (args[0] == "--agent-ui") return AgentUiVerification.Run(args[1]);
             if (args[0] == "--task-notice-preferences") return TaskNoticePreferences();
             if (args[0] == "--memory-ui") return MemoryUiVerification.Run(args[1]);

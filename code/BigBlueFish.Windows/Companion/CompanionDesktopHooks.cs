@@ -97,6 +97,7 @@ public partial class MainWindow
 
     private void StopTaskNoticeOverlay()
     {
+        workbench?.Close();
         taskNoticeInbox?.Close();
         try { taskNoticeOverlay?.CloseOverlay(); } catch { }
         taskNoticeOverlay = null;
@@ -126,6 +127,10 @@ public partial class MainWindow
 
     private void RefreshTaskNotices()
     {
+        if (agents != null)
+            foreach (var key in liveMessages.Keys.Where(k => !agents.Active.Any(t =>
+                t.Id == k.Item2 && string.Equals(t.Source,k.Item1,StringComparison.OrdinalIgnoreCase))).ToArray())
+                liveMessages.Remove(key);
         taskNoticeQueue.Project(taskNoticeStore?.Items ?? [], preferences.TaskNoticeEnabled, TaskNoticesMuted);
         SyncTaskNoticeOverlay();
         TaskNoticesChanged?.Invoke();
@@ -178,24 +183,17 @@ public partial class MainWindow
 
     private void ShowDesktopHookReminder(DesktopHookReminder reminder)
     {
-        if (!EnqueueTaskNotice(DesktopHookParser.AppName(reminder.Source), reminder.ProjectName,
-            DesktopHookParser.ResultPhrase(reminder.Outcome), TaskNoticeSourceKind.OfficialHook, reminder.SessionKey, summary: reminder.Message) || TaskNoticesMuted)
-            return;
+        var source = DesktopHookParser.AppName(reminder.Source);
+        if (companionClosed || exitAnimation || !preferences.TaskNoticeEnabled(source)) return;
+        if (!UpdateTaskNoticeStore(store => Agents(store).FinishHook(source, reminder.ProjectName,
+            DesktopHookParser.ResultPhrase(reminder.Outcome), reminder.SessionKey,
+            preferences.SaveTaskSummaries ? reminder.Message : null)) || TaskNoticesMuted) return;
         notifyIcon?.ShowBalloonTip(
             10000,
             reminder.Title.Length > 63 ? reminder.Title[..63] : reminder.Title,
             reminder.Message.Length > 240 ? reminder.Message[..240] + "…" : reminder.Message,
             reminder.Outcome == DesktopHookOutcome.Failed ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info);
-        if (!PuppetActive && !string.IsNullOrWhiteSpace(reminder.AnimationId))
-        {
-            try
-            {
-                PlayAnimation(animationPolicy.Find(reminder.AnimationId), "External");
-            }
-            catch
-            {
-            }
-        }
+        QueueAgentMotion(AgentTaskStore.Code(DesktopHookParser.ResultPhrase(reminder.Outcome)));
     }
 
     private void InstallDesktopHookConfigs(string? scriptPath)
@@ -256,6 +254,9 @@ public partial class MainWindow
         readAll.Click += (_, _) => MarkAllTaskNoticesRead();
         var mute = new Button { ToolTip = "静音一小时，期间收到的任务仍会计入收件箱。", Margin = new Thickness(0, 0, 0, 6) };
         mute.Click += (_, _) => ToggleTaskNoticeMute();
+        var board = new Button { Content = "打开工作台", IsEnabled = preferences.AgentWorkbenchEnabled, Margin = new Thickness(0,0,8,6) };
+        board.Click += (_,_) => OpenWorkbench();
+        actions.Children.Add(board);
         actions.Children.Add(inbox);
         actions.Children.Add(readAll);
         actions.Children.Add(mute);
@@ -265,6 +266,12 @@ public partial class MainWindow
         AddToolToggle("Cursor", preferences.CursorTaskNotices, value => preferences.CursorTaskNotices = value);
         AddToolToggle("Codex", preferences.CodexTaskNotices, value => preferences.CodexTaskNotices = value);
         AddToolToggle("Gemini", preferences.GeminiTaskNotices, value => preferences.GeminiTaskNotices = value);
+        AddToolToggle("显示 Agent 工作台", preferences.AgentWorkbenchEnabled, value =>
+        {
+            preferences.AgentWorkbenchEnabled = board.IsEnabled = value;
+            if (!value) workbench?.Close();
+        });
+        AddToolToggle("任务动画联动", preferences.AgentAnimations, value => preferences.AgentAnimations = value);
         AddToolToggle("本机保存后续任务摘要", preferences.SaveTaskSummaries, value => preferences.SaveTaskSummaries = value);
         var mcpToggle = AddToolToggle("MCP notify_task", preferences.McpTaskNotices, value => preferences.McpTaskNotices = value);
 #if COMPANION_SAFE

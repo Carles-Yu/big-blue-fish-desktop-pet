@@ -164,6 +164,21 @@ try
     todos.AddTodo("错过",due:"2026-12-14");
     Check(alerts.Poll(false,true,nine,true).Count == 0 && alerts.Poll(false,true,nine).Count == 0,"skip startup catch-up");
     Throws<ArgumentException>(()=>todos.Add(J(new {title="x",advance_minutes=8})), "invalid advance");
+    var originalId = bulk.Items[0].Id;
+    var originalTitle = bulk.Find(originalId).Title;
+    Directory.CreateDirectory(bulk.FilePath+".tmp");
+    Throws<IOException>(() => bulk.Update(J(new { id=originalId,title="不能保存" })), "write failure reported");
+    Check(bulk.Find(originalId).Title == originalTitle && new TodoStore(Path.GetDirectoryName(bulk.FilePath)!).Find(originalId).Title == originalTitle,
+        "write failure rolls back memory and disk");
+    var travel = new TodoStore(Path.Combine(root,"travel"),china,()=>time);
+    var flight = travel.AddTodo("跨时区",due:"2026-12-15T01:30:00Z");
+    Check(travel.Query("today").Single().Id == flight.Id, "local calendar for UTC deadline");
+    var west = TimeZoneInfo.CreateCustomTimeZone("West",TimeSpan.FromHours(-8),"West","West");
+    time = new DateTimeOffset(2026,12,15,3,0,0,TimeSpan.Zero);
+    travel = new TodoStore(Path.Combine(root,"travel"),west,()=>time);
+    Check(travel.Query("today").Single().Id == flight.Id && travel.Query("overdue").Any(), "timezone change and expired timestamp");
+    travel.Delete(flight.Id);
+    Check(new TodoReminderService(travel).Poll(false,true,nine).Count == 0,"delete cancels reminder");
     // Memos live in the same store, default source is 聊天, and MCP list_todos does not mix them in.
     var memo = recovered.AddMemo("带伞提醒", "明天出门记得带折叠伞");
     Check(memo.Kind == TodoStore.MemoKind && memo.Source == "聊天" && memo.Body == "明天出门记得带折叠伞", "Memo stored with kind=memo and source=聊天");

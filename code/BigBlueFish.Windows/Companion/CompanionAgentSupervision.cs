@@ -25,6 +25,19 @@ public partial class MainWindow
     private static BigBlueFish.DesktopHooks.TaskNoticeSessionKey? TaskKey(JsonElement args) =>
         OptionalTaskText(args, "session_id") is { } session ? new(session, OptionalTaskText(args, "turn_id")) : null;
 
+    private object ReportAgentStatus(JsonElement args)
+    {
+        var source = ControlTools.RequiredText(args, "source", 60).Trim();
+        var id = ControlTools.RequiredText(args, "task_id", 160).Trim();
+        var title = ControlTools.RequiredText(args, "title", 120);
+        var status = ControlTools.RequiredText(args, "status", 20);
+        if (args.EnumerateObject().Any(p => p.Name is not ("task_id" or "source" or "title" or "status" or "project" or "message" or "session_id" or "turn_id")))
+            throw new ArgumentException("包含未知任务字段。");
+        var result = RecordReport(source, id, title, status, OptionalTaskText(args, "project", 120),
+            OptionalTaskText(args, "message", 2000), TaskKey(args));
+        return ControlTools.Text(new { accepted = result.Accepted, task_id = id, status = result.Status });
+    }
+
     private object NotifyAgentTask(JsonElement args)
     {
         var title = ControlTools.RequiredText(args, "title", 120);
@@ -32,8 +45,12 @@ public partial class MainWindow
         var status = ControlTools.RequiredText(args, "status", 20);
         if (status is not ("completed" or "failed")) throw new ArgumentException("status 必须为 completed 或 failed。");
         var phrase = status == "completed" ? "已完成" : "未能完成";
-        var accepted = EnqueueTaskNotice(TaskNoticeStore.McpTool, title, phrase, TaskNoticeSourceKind.McpNotifyTask,
-            TaskKey(args), OptionalTaskText(args, "source", 60), OptionalTaskText(args, "task_id"), message, title);
+        var origin = OptionalTaskText(args, "source", 60)?.Trim();
+        var taskId = OptionalTaskText(args, "task_id")?.Trim();
+        var accepted = origin != null && taskId != null && preferences.McpTaskNotices
+            ? RecordReport(origin,taskId,title,status,null,message,TaskKey(args)).Notify
+            : EnqueueTaskNotice(TaskNoticeStore.McpTool, title, phrase, TaskNoticeSourceKind.McpNotifyTask,
+                TaskKey(args), origin, taskId, message, title);
         if (accepted && !TaskNoticesMuted)
             notifyIcon?.ShowBalloonTip(10000, title.Length > 63 ? title[..63] : title, message.Length > 240 ? message[..240] + "…" : message,
                 status == "completed" ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Warning);

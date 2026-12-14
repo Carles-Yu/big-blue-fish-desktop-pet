@@ -544,6 +544,7 @@ public partial class MainWindow
     private async void CompanionTick(object? sender, EventArgs e)
     {
         var now = DateTime.UtcNow;
+        TickAgents(now);
         ExpireTaskNoticeMute();
         if (quietHours.Expire()) { nextSpeech = now.Add(preferences.NextSpeechDelay(companionRandom)); SaveCompanion(); }
         var foreground = CompanionNative.GetForegroundWindow();
@@ -779,6 +780,8 @@ public partial class MainWindow
         menu.Items.Add("天气", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionWeather).Task.Unwrap());
         menu.Items.Add("吐字测试", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionTest).Task.Unwrap());
         menu.Items.Add("待办", null, (_, _) => Dispatcher.Invoke(OpenTodoWindow));
+        var boardEntry = menu.Items.Add("Agent 工作台", null, (_, _) => Dispatcher.Invoke(OpenWorkbench));
+        menu.Opening += (_,_) => boardEntry.Visible = preferences.AgentWorkbenchEnabled;
         menu.Items.Add("任务通知", null, (_, _) => Dispatcher.Invoke(OpenTaskNoticeInbox));
         menu.Items.Add("关闭桌宠", null, (_, _) => Dispatcher.Invoke(() => base.Close()));
         string[] icons = ["\uE7F4", "\uE713", "\uE706", "\uE8F2", "\uE762", "\uE91C", "\uE8BB"];

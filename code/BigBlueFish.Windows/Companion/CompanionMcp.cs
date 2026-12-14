@@ -43,7 +43,7 @@ public partial class MainWindow
 
     private void InitializeMcp()
     {
-        if (preferences.McpEnabled) mcpServer ??= new ControlServer(ExecuteMcp, tools: [.. ControlTools.Definitions, .. ControlTools.TodoDefinitions]);
+        if (preferences.McpEnabled) mcpServer ??= new ControlServer(ExecuteMcp, tools: [.. ControlTools.Definitions, .. ControlTools.TodoDefinitions, .. ControlTools.WorkbenchDefinitions]);
         if (PuppetActive) brain.Stop();
     }
     private void StopMcp()
@@ -111,6 +111,7 @@ public partial class MainWindow
             if (!preferences.McpEnabled || companionClosed || exitAnimation) throw new InvalidOperationException("MCP 接口已关闭或桌宠正在退出。");
             switch (name)
             {
+                case "report_task_status": return ReportAgentStatus(args);
                 case "notify_task": return NotifyAgentTask(args);
                 case "add_todo": case "update_todo": case "list_todos": case "complete_todo":
                     return ControlTools.Text(ExecuteTodoTool(name, args, client));

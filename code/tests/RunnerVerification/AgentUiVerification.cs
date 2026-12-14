@@ -86,7 +86,10 @@ internal static class AgentUiVerification
                 var todos = new BigBlueFish.Todos.TodoStore(testDir);
                 Directory.SetCurrentDirectory(testDir);
                 var settings = new CompanionPreferences { TodoDeferFullscreen = false, TodoNotesVisible = false };
-                var host = new MainWindow(settings, todos);
+                settings.TodoInboxLeft = SystemParameters.WorkArea.Left;
+                settings.TodoInboxTop = SystemParameters.WorkArea.Top + 180;
+                settings.TodoNotesShowOnFullscreen = true;
+                var host = new MainWindow(settings, todos) { Left = 80, Top = 90 };
                 void Invoke(string name) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(host, null);
                 Window? WindowField(string name) => typeof(MainWindow).GetField(name, flags)!.GetValue(host) as Window;
                 var example = todos.AddTodo("示例提醒", due:"2020-01-01");
@@ -112,9 +115,54 @@ internal static class AgentUiVerification
                 Check((CompanionNative.GetStyle(hwnd,-20).ToInt64() & 32) != 0, "Click-through enabled");
                 note.SetClickThrough(false);
                 Check((CompanionNative.GetStyle(hwnd,-20).ToInt64() & 32) == 0, "Click-through disabled");
+                var dock = app.Windows.OfType<CompanionTodoInbox>().Single();
+                Check(dock.Width == BigBlueFish.Todos.TodoInboxDock.TabWidth, "Saved dock edge opens as tab");
+                var handle = new System.Windows.Interop.WindowInteropHelper(host).EnsureHandle();
+                settings.TodoNotesClickThroughHotkey = "Ctrl+Shift+F24";
+                Invoke("InstallCompanionHook");
+                try
+                {
+                    Check((bool)typeof(MainWindow).GetField("clickThroughHotkeyRegistered",flags)!.GetValue(host)!, "Test hotkey registers");
+                    for (int i=0;i<2;i++)
+                    {
+                        typeof(MainWindow).GetMethod("CompanionWndProc",flags)!.Invoke(host,
+                            [handle,BigBlueFish.Todos.TodoClickThrough.WmHotkey,new IntPtr(BigBlueFish.Todos.TodoClickThrough.HotkeyId),IntPtr.Zero,false]);
+                        Pump();
+                        Check(settings.TodoNotesClickThrough == (i==0), "Hotkey message toggles click-through");
+                    }
+                }
+                finally { Invoke("UnregisterClickThroughHotkey"); }
+                var reloaded = new BigBlueFish.Todos.TodoStore(testDir).Find(example.Id);
+                Check(reloaded.Left == example.Left && reloaded.Top == example.Top, "Position reloads from file");
                 todos.SetCompleted(example.Id,true);
                 Pump();
                 Check(!note.IsVisible && !alert.IsVisible, "Completing hides both surfaces");
+                settings.TodoNotesVisible = false;
+                settings.QuietUntilUtc = DateTimeOffset.UtcNow.AddMinutes(1);
+                for (int i=0;i<4;i++) todos.AddTodo("合并提醒"+i,due:"2020-01-01");
+                Pump();
+                Check(!alert.IsVisible,"Quiet period holds overdue reminders");
+                settings.QuietUntilUtc = null;
+                Invoke("CheckTodoReminders");
+                Pump();
+                Check(Children<TextBlock>(alert).Any(x => x.Text.Contains("4 条待办")), "Deferred reminders combine into one card");
+                Children<System.Windows.Controls.Button>(alert).Single(b => Equals(b.Content,"关闭"))
+                    .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Check(!alert.IsVisible && todos.Items.Count(t=>!t.Completed)==4, "Dismiss does not complete reminders");
+                var inbox = new BigBlueFish.DesktopHooks.TaskNoticeStore(Path.Combine(testDir,"notices.json"));
+                typeof(MainWindow).GetField("taskNoticeStore",flags)!.SetValue(host,inbox);
+                void Report(string status) => typeof(MainWindow).GetMethod("ReportAgentStatus",flags)!.Invoke(host,
+                    [JsonSerializer.SerializeToElement(new { source="Codex",task_id="one",title="检查任务",status })]);
+                Report("running");
+                Invoke("OpenWorkbench");
+                Pump();
+                var board = WindowField("workbench")!;
+                Check(Children<TextBlock>(board).Any(x => x.Text.Contains("运行中 1")), "workbench shows running task");
+                Report("waiting_user"); Pump();
+                Check(Children<TextBlock>(board).Any(x => x.Text.Contains("等待确认 1")), "workbench shows waiting task");
+                Report("completed"); Report("running"); Pump();
+                Check(Children<TextBlock>(board).Any(x => x.Text.Contains("今日完成 1")), "workbench shows terminal history");
+                board.Close();
                 Invoke("StopTodoNotes");
                 host.Close();
                 Console.WriteLine("AGENT-UI-OK " + checks); result = 0;

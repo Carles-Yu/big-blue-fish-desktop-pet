@@ -309,7 +309,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
     // Shared by the MCP executor. Returns plain objects; the caller wraps them in an MCP result.
     private object ExecuteTodoTool(string name, JsonElement args, string? client)
     {
-        StartTodoNotes();
+        if (todoStore == null) StartTodoNotes();
         var store = todoStore ?? throw new InvalidOperationException(todoStoreError.Length > 0 ? todoStoreError : "待办便签尚未就绪。");
         switch (name)
         {
@@ -407,7 +407,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
         var total = todoStore?.Items.Count ?? 0;
         panel.Children.Add(new TextBlock
         {
-            Text = todoStoreError.Length > 0 ? todoStoreError : $"现有 {total} 张便签，其中 {open} 张未完成。右键便签可钉住、从桌面收起、折叠或删除；也可暂时藏起全部。",
+            Text = todoStoreError.Length > 0 ? todoStoreError : todoStore?.RecoveryMessage ?? $"现有 {total} 张便签，其中 {open} 张未完成。右键便签可钉住、从桌面收起、折叠或删除；也可暂时藏起全部。",
             Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
         });
         var openTodo = new Button { Content = "打开待办管理", Padding = new Thickness(8), Margin = new Thickness(0, 8, 0, 4) };

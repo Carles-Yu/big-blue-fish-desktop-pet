@@ -67,6 +67,17 @@ public static class ControlTools
         "due":{"type":["string","null"],"maxLength":40,"description":"截止：日期yyyy-MM-dd，或时间yyyy-MM-ddTHH:mm（按本机时区）/带时区的ISO 8601；用户没说就省略。"}
         """;
     // Windows-only todo sticky note tools. Kept separate from Definitions so Linux and notify_task stay unchanged.
+    public static object[] WorkbenchDefinitions => [
+        Tool("report_task_status", "Windows 工作台：按来源和唯一任务 ID 上报实际状态。复用任务 ID 更新同一任务，结束后不能重开。", """
+            {"task_id":{"type":"string","minLength":1,"maxLength":160},
+             "source":{"type":"string","minLength":1,"maxLength":60},
+             "title":{"type":"string","minLength":1,"maxLength":120},
+             "project":{"type":"string","maxLength":120},"message":{"type":"string","maxLength":2000},
+             "session_id":{"type":"string","maxLength":160},"turn_id":{"type":"string","maxLength":160},
+             "status":{"type":"string","enum":["running","waiting_user","completed","failed","cancelled","interrupted","ended","unknown"]}}
+            """, ["task_id","source","title","status"])
+    ];
+
     public static object[] TodoDefinitions => [
         Tool("add_todo", "Windows：把用户要做的事或日程贴成桌面待办便签并存到本机，返回本地id。只填用户说到的项目、子任务、优先级和截止时间，没说的字段省略，不要臆造。source填你的名称（如Cursor、Codex、Gemini），省略时用MCP客户端名。与notify_task任务结束卡片无关；便签外观只能由用户在设置里调整。", "{" + TodoFields + """
             ,"source":{"type":"string","maxLength":60,"description":"来源智能体名称，可省略。"}}

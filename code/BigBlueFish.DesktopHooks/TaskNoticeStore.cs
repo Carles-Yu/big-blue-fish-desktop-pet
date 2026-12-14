@@ -25,7 +25,7 @@ public sealed record TaskNotice(
     TaskNoticeSessionKey? SessionKey,
     bool Read = false,
     bool DismissedFromOverlay = false,
-    string? Source = null, string? TaskId = null, string? Summary = null, string? TaskTitle = null)
+    string? Source = null, string? TaskId = null, string? Summary = null, string? TaskTitle = null, bool Ambiguous = false)
 {
     public static string LocalTime(DateTimeOffset time)
     {
@@ -62,6 +62,7 @@ public sealed class TaskNoticeStore
         data = Load();
     }
 
+    public string DirectoryPath => Path.GetDirectoryName(Path.GetFullPath(path))!;
     public IReadOnlyList<TaskNotice> Items => data.Items;
     public DateTimeOffset? LastReceived(string tool) => data.LastReceived.TryGetValue(tool, out var time) ? time : null;
     public string HookConfig(string tool) => data.HookConfigs.GetValueOrDefault(tool, "尚未写入");
@@ -69,7 +70,7 @@ public sealed class TaskNoticeStore
         LastReceived(tool) is { } time ? "最近一次：" + TaskNotice.LocalTime(time) : "尚未收到过事件";
 
     public bool Enqueue(string tool, string? project, string status, TaskNoticeSourceKind sourceKind, TaskNoticeSessionKey? sessionKey = null,
-        string? source = null, string? taskId = null, string? summary = null, string? title = null)
+        string? source = null, string? taskId = null, string? summary = null, string? title = null, bool silent = false, bool allowCrossChannel = true)
     {
         var now = clock().ToUniversalTime();
         bool official = sourceKind == TaskNoticeSourceKind.OfficialHook;
@@ -82,8 +83,8 @@ public sealed class TaskNoticeStore
             if (source == null || !string.Equals(source, origin, StringComparison.OrdinalIgnoreCase)) continue;
             if (official && item.SourceKind == sourceKind && sessionKey != null && item.SessionKey == sessionKey &&
                 item.Status == status && item.CreatedAt <= now && now - item.CreatedAt <= DuplicateWindow) return false;
-            if (!official && taskId != null && item.TaskId == taskId && status == item.Status && status != "等待确认") return false;
-            if (item.SourceKind == sourceKind || sessionKey?.TurnId == null || item.SessionKey != sessionKey ||
+            if (!official && item.SourceKind == sourceKind && taskId != null && item.TaskId == taskId && status == item.Status && status != "等待确认") return false;
+            if (!allowCrossChannel || item.Ambiguous || item.SourceKind == sourceKind || sessionKey?.TurnId == null || item.SessionKey != sessionKey ||
                 status == "等待确认" || item.Status == "等待确认") continue;
             if (item.TaskId != null && taskId != null && item.TaskId != taskId) continue;
             if (!official)
@@ -96,10 +97,18 @@ public sealed class TaskNoticeStore
         }
 
         var notice = new TaskNotice(Guid.NewGuid().ToString("N"), tool,
-            string.IsNullOrWhiteSpace(project) ? null : project.Trim(), status, now, sourceKind, sessionKey, Source: source, TaskId: taskId, Summary: summary, TaskTitle: title);
+            string.IsNullOrWhiteSpace(project) ? null : project.Trim(), status, now, sourceKind, sessionKey, Read: silent, DismissedFromOverlay: silent, Source: source, TaskId: taskId, Summary: summary, TaskTitle: title, Ambiguous: !allowCrossChannel);
         var received = new Dictionary<string, DateTimeOffset>(data.LastReceived) { [tool] = now };
         Commit(data with { Items = NewestFirst(data.Items.Prepend(notice)), LastReceived = received });
         return true;
+    }
+
+    public void ResolveWaiting(string source, string taskId)
+    {
+        bool Pending(TaskNotice n) => n.TaskId == taskId && string.Equals(n.Source,source,StringComparison.OrdinalIgnoreCase)
+            && n.Status == "等待确认" && !n.Read;
+        if (data.Items.Any(Pending))
+            Commit(data with { Items = data.Items.Select(n => Pending(n) ? n with { Read = true, DismissedFromOverlay = true } : n).ToArray() });
     }
 
     public void MarkRead(string id, bool dismiss)

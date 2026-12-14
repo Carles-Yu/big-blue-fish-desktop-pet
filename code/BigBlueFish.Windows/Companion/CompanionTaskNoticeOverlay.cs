@@ -108,13 +108,13 @@ internal sealed class CompanionTaskNoticeOverlay : Window
         var result = new TextBlock { Text = card.Status, FontSize = 15, Foreground = new SolidColorBrush(Accent) };
         DockPanel.SetDock(result, Dock.Right);
         header.Children.Add(result);
-        header.Children.Add(new TextBlock { Text = card.Tool, FontSize = 17, Foreground = new SolidColorBrush(Ink) });
+        header.Children.Add(new TextBlock { Text = card.Source ?? card.Tool, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 17, Foreground = new SolidColorBrush(Ink) });
         body.Children.Add(header);
-        if (!string.IsNullOrEmpty(card.ProjectName))
+        if (!string.IsNullOrEmpty(card.TaskTitle ?? card.ProjectName))
         {
             body.Children.Add(new TextBlock
             {
-                Text = card.ProjectName,
+                Text = card.TaskTitle ?? card.ProjectName,
                 FontSize = 15,
                 Foreground = new SolidColorBrush(Ink),
                 TextTrimming = TextTrimming.CharacterEllipsis

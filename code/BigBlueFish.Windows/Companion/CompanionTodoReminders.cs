@@ -127,6 +127,11 @@ public partial class MainWindow
             reminderPopup = popup;
         }
 
+        // Keep open dropdowns intact during the periodic check.
+        if (reminderPopup.IsVisible && reminderPopup.Content is ScrollViewer { Content: StackPanel existing } &&
+            existing.Children.OfType<Border>().Any(card => card.Child is StackPanel content &&
+                content.Children.OfType<WrapPanel>().Any(buttons => buttons.Children.OfType<ComboBox>().Any(x => x.IsDropDownOpen))))
+            return;
         var stack = new StackPanel();
         var alerts = pendingAlerts.Values.OrderBy(a => a.At).ToArray();
         if (alerts.Length > 3) Card(alerts);
@@ -145,16 +150,18 @@ public partial class MainWindow
             void Line(string text, double size, Brush ink) => panel.Children.Add(new TextBlock
                 { Text = text, FontSize = size, Foreground = ink, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,2,0,2) });
             string[] captions = ["主人，看看今天的安排吧～", "鱼鱼来提醒你啦", "别忘了这件事哦～"];
-            Line(single ? captions[companionRandom.Next(captions.Length)] : $"有 {group.Length} 条待办需要关注", 15, Brushes.SteelBlue);
+            Line(single ? captions[(int)((uint)first.Id.GetHashCode() % captions.Length)] : $"有 {group.Length} 条待办需要关注", 15, Brushes.SteelBlue);
             Line(single ? item.Title : string.Join("、",group.Take(3).Select(a => todoStore.Find(a.Id).Title)) + "…", 19, Brushes.MidnightBlue);
             if (single) Line(string.Join(" · ", new[] { item.Project, todoStore.DueDisplay(item.Due),
-                first.Stage == "advance" ? $"还有 {Math.Max(0, Math.Ceiling((first.At - todoStore.Now).TotalMinutes))} 分钟" :
+                first.Stage == "advance" ? first.At <= todoStore.Now ? "已到截止时间" : $"还有 {Math.Ceiling((first.At - todoStore.Now).TotalMinutes)} 分钟" :
                 first.Stage == "snooze" ? "稍后提醒" : "到期提醒" }.Where(t => !string.IsNullOrEmpty(t))), 14, Brushes.SlateGray);
 
             void Act(Action work)
             {
                 try
                 {
+                    if (group.Any(a => !pendingAlerts.TryGetValue(a.Id, out var latest) || latest != a))
+                    { RenderAlerts(); return; }
                     work();
                     foreach (var a in group) pendingAlerts.Remove(a.Id);
                     RenderAlerts();

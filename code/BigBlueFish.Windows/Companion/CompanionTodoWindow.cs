@@ -235,7 +235,7 @@ public partial class MainWindow
                             "open" => "目前没有未完成的待办。",
                             "completed" => "还没有已完成的待办。",
                             "memo" => "还没有备忘录，可以在聊天角落说「写进备忘录：…」。",
-                            _ => "目前还没有任何待办或备忘录。"
+                            _ => "当前筛选下没有符合条件的待办。"
                         },
                         FontSize = 16, Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap
                     }
