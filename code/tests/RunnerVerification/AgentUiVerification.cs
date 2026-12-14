@@ -157,11 +157,34 @@ internal static class AgentUiVerification
                 Invoke("OpenWorkbench");
                 Pump();
                 var board = WindowField("workbench")!;
-                Check(Children<TextBlock>(board).Any(x => x.Text.Contains("运行中 1")), "workbench shows running task");
+                Check(Children<TextBlock>(board).Any(x => AutomationProperties.GetName(x) == "运行中 1"), "workbench shows running task");
+                var cards = Children<System.Windows.Controls.ListBox>(board).Single();
+                Check(cards.Items.Count == 1 && cards.Items.Groups?.Count == 1, "workbench groups active tasks into cards");
                 Report("waiting_user"); Pump();
-                Check(Children<TextBlock>(board).Any(x => x.Text.Contains("等待确认 1")), "workbench shows waiting task");
+                Check(Children<TextBlock>(board).Any(x => AutomationProperties.GetName(x) == "等待确认 1"), "workbench shows waiting task");
                 Report("completed"); Report("running"); Pump();
-                Check(Children<TextBlock>(board).Any(x => x.Text.Contains("今日完成 1")), "workbench shows terminal history");
+                Check(Children<TextBlock>(board).Any(x => AutomationProperties.GetName(x) == "今日完成 1"), "workbench shows terminal history");
+                Check(cards.Items.Count == 1 && cards.Items.Groups?.Count == 1, "workbench moves completed task to history group");
+                Check(((System.Windows.Data.CollectionViewGroup)cards.Items.Groups![0]).Name?.ToString() == "最近任务", "workbench names the history group");
+                var workbenchSources = Children<System.Windows.Controls.ComboBox>(board).First();
+                Check(workbenchSources.Items.Cast<string>().Contains("Codex"), "workbench keeps source filter");
+                foreach (var demo in new[]
+                {
+                    new { source="Codex", task_id="demo-run", title="核对 Windows 安装包", status="running", project="桌面宠物（示例）" },
+                    new { source="Gemini", task_id="demo-wait", title="确认演示文案", status="waiting_user", project="桌面宠物（示例）" },
+                    new { source="Cursor", task_id="demo-done", title="检查启动日志", status="completed", project="桌面宠物（示例）" }
+                })
+                    typeof(MainWindow).GetMethod("ReportAgentStatus",flags)!.Invoke(host, [JsonSerializer.SerializeToElement(demo)]);
+                Pump();
+                Check(cards.Items.Groups?.Count == 2, "workbench shows active and history sections together");
+                var drawingBoard = new DrawingVisual();
+                using (var dc = drawingBoard.RenderOpen())
+                    dc.DrawRectangle(new VisualBrush(board), null, new Rect(0, 0, board.ActualWidth, board.ActualHeight));
+                var boardBitmap = new RenderTargetBitmap((int)Math.Ceiling(board.ActualWidth), (int)Math.Ceiling(board.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                boardBitmap.Render(drawingBoard);
+                var boardEncoder = new PngBitmapEncoder();
+                boardEncoder.Frames.Add(BitmapFrame.Create(boardBitmap));
+                using (var stream = File.Create(Path.Combine(directory, "agent-workbench.png"))) boardEncoder.Save(stream);
                 board.Close();
                 Invoke("StopTodoNotes");
                 host.Close();

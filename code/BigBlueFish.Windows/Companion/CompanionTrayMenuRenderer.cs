@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -75,9 +75,15 @@ internal sealed class CompanionTrayMenu : ContextMenuStrip
     {
         foreach (ToolStripItem item in items)
         {
+            item.AutoSize = false;
+            if (item is ToolStripSeparator)
+            {
+                item.Margin = new Padding(0, (int)(2 * scale), 0, (int)(2 * scale));
+                item.Size = new Size(Math.Max((int)(194 * scale), item.Width), Math.Max(6, (int)(8 * scale)));
+                continue;
+            }
             var text = TextRenderer.MeasureText(item.Text, font);
             int extra = item is ToolStripMenuItem { HasDropDownItems: true } ? (int)(18 * scale) : 0;
-            item.AutoSize = false;
             item.Margin = new Padding(0, (int)(2 * scale), 0, (int)(2 * scale));
             item.Size = new Size(Math.Max((int)(194 * scale), text.Width + (int)(66 * scale) + extra),
                 Math.Max((int)(38 * scale), text.Height + (int)(16 * scale)));

@@ -126,8 +126,9 @@ internal static class Program
     static void VerifyMenus(MainWindow w)
     {
         var menu=(ContextMenu)Read(w,"companionContextMenu");
-        var items=menu.Items.Cast<MenuItem>().ToArray();
-        Check(items.Select(i=>i.Header?.ToString()).SequenceEqual(new[]{"设置","天气","吐字测试","看看余额","隐藏桌宠","安静一小时","额度查询"}),"pet menu keeps settings, weather, speech, balance, hide, quiet and quota");
+        var labels=menu.Items.Cast<object>().Select(i=>i is Separator?"——":((MenuItem)i).Header?.ToString()).ToArray();
+        Check(labels.SequenceEqual(new[]{"设置","——","待办","Agent 工作台","任务通知","——","天气","吐字测试","看看余额","——","额度查询","——","安静一小时","隐藏桌宠"}),"pet menu groups settings, todos/workbench/notices, weather/speech/balance, quota, then quiet/hide");
+        var items=menu.Items.OfType<MenuItem>().ToArray();
         menu.IsOpen=true;Pump(120);menu.UpdateLayout();
         var dismissal=Read(w,"companionMenuDismissal");
         Check(Property<bool>(dismissal,"IsListening"),"outside-click observer attaches only while menu is open");
@@ -158,28 +159,30 @@ internal static class Program
         items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump(100);
         Check(!menu.IsOpen&&Read(w,"companionSettings") is Window {IsVisible:true},"styled settings action opens actual settings and dismisses menu");
         ((Window)Read(w,"companionSettings")).Close();
-        menu.IsOpen=true;Pump();items[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
+        MenuItem Named(string header)=>items.Single(i=>i.Header?.ToString()==header);
+        menu.IsOpen=true;Pump();Named("天气").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
         Check(!menu.IsOpen&&((TextBlock)Read(w,"bubbleText")).Text.Contains("启用 AI 陪伴"),"weather action retains model-off behavior");
-        menu.IsOpen=true;Pump();items[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
+        menu.IsOpen=true;Pump();Named("吐字测试").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
         Check(!menu.IsOpen&&((TextBlock)Read(w,"bubbleText")).Text.Contains("当前设置暂停了模型"),"speech test action retains model-off behavior");
-        menu.IsOpen=true;Pump();items[4].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
+        menu.IsOpen=true;Pump();Named("隐藏桌宠").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
         Check(!w.IsVisible&&(bool)Read(w,"hiddenByUser"),"styled hide action uses existing hide lifecycle");
         Invoke(w,"RestoreCompanion");Pump();Check(w.IsVisible&&!(bool)Read(w,"hiddenByUser"),"existing restore still works");
         var tray=(System.Windows.Forms.ContextMenuStrip)((CompanionTrayIcon)Read(w,"notifyIcon")).ContextMenuStrip!;
         Check(tray.Renderer.GetType().Name=="CompanionTrayMenuRenderer"&&!tray.ShowImageMargin,"tray uses matching palette without obsolete image gutter");
-        Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(i=>i.Text).SequenceEqual(new[]{"显示桌宠","设置","天气","吐字测试","关闭桌宠","安静一小时","额度查询"}),"tray retains display, settings, weather, speech, close, quiet and quota");
-        var trayQuota=(System.Windows.Forms.ToolStripMenuItem)tray.Items[tray.Items.Count-1];
+        var trayLabels=tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(i=>i is System.Windows.Forms.ToolStripSeparator?"|":i.Text).ToArray();
+        Check(trayLabels.SequenceEqual(new[]{"显示桌宠","设置","|","待办","Agent 工作台","任务通知","|","天气","吐字测试","|","额度查询","|","安静一小时","暂时静音任务提醒","解除鼠标穿透","|","关闭桌宠"}),"tray groups display/settings, todos/workbench/notices, weather/speech, quota, quiet/mute/unlock, then close");
+        var trayQuota=(System.Windows.Forms.ToolStripMenuItem)tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Single(i=>i.Text=="额度查询");
         Check(trayQuota.DropDownItems.Cast<System.Windows.Forms.ToolStripItem>().Select(i=>i.Text).SequenceEqual(new[]{"Codex","Cursor","Gemini"}),"tray quota submenu lists Codex, Cursor, then Gemini");
         tray.Show(new System.Drawing.Point(500,300));System.Windows.Forms.Application.DoEvents();
         Console.WriteLine($"TRAY_METRICS dpi={tray.DeviceDpi} font={tray.Font.Size}/{tray.Font.Unit} size={tray.Size} client={tray.ClientSize} items="+string.Join(";",tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Select(i=>$"{i.Text}:{i.Bounds},font={i.Font.Size}")));
         Check(tray.GetType().Name=="CompanionTrayMenu"&&tray.Region!=null
             &&!tray.Region.IsVisible(0,0)&&tray.Region.IsVisible(tray.Width/2,tray.Height/2),"native tray menu has a real rounded window region");
-        Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().All(i=>i.Tag is string{Length:1}
-            &&i.Height>=38*tray.DeviceDpi/96),"all tray rows include vector glyphs and DPI-scaled comfortable height");
+        Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Where(i=>i is not System.Windows.Forms.ToolStripSeparator)
+            .All(i=>i.Tag is string{Length:1}&&i.Height>=38*tray.DeviceDpi/96),"all tray action rows include vector glyphs and DPI-scaled comfortable height");
         tray.Items[1].Select();System.Windows.Forms.Application.DoEvents();
         using(var bitmap=new System.Drawing.Bitmap(tray.Width,tray.Height))
         {tray.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,tray.Width,tray.Height));bitmap.Save("tray-menu.png");}
-        Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().All(i=>
+        Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Where(i=>i is not System.Windows.Forms.ToolStripSeparator).All(i=>
         {
             // WinForms may extend an item's paint surface into its hidden image
             // gutter. Check visible text/padding, not that internal paint surface.

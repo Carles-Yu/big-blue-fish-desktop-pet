@@ -1,4 +1,4 @@
-﻿using BigBlueFish.Todos;
+using BigBlueFish.Todos;
 using Microsoft.Win32;
 using System;
 using System.IO;
@@ -771,29 +771,29 @@ public partial class MainWindow
     private void BuildCompanionTray()
     {
         var menu = new CompanionTrayMenu();
+        System.Windows.Forms.ToolStripItem? FindTray(string text) =>
+            menu.Items.Cast<System.Windows.Forms.ToolStripItem>().FirstOrDefault(i => i.Text == text);
         menu.Opening += (_, _) => {
             lastExternalForeground = CompanionNative.ResolveSpeechForeground(CompanionNative.GetForegroundWindow(), lastExternalForeground);
-            foreach (int index in new[] { 2, 3 }) if (menu.Items.Count > index) menu.Items[index].Enabled = !PuppetActive;
+            foreach (var caption in new[] { "天气", "吐字测试" })
+            {
+                var item = FindTray(caption);
+                if (item != null) item.Enabled = !PuppetActive;
+            }
         };
-        menu.Items.Add("显示桌宠", null, (_, _) => Dispatcher.Invoke(RestoreCompanion));
-        menu.Items.Add("设置", null, (_, _) => Dispatcher.Invoke(OpenCompanionSettings));
-        menu.Items.Add("天气", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionWeather).Task.Unwrap());
-        menu.Items.Add("吐字测试", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionTest).Task.Unwrap());
-        menu.Items.Add("待办", null, (_, _) => Dispatcher.Invoke(OpenTodoWindow));
+        menu.Items.Add("显示桌宠", null, (_, _) => Dispatcher.Invoke(RestoreCompanion)).Tag = "";
+        menu.Items.Add("设置", null, (_, _) => Dispatcher.Invoke(OpenCompanionSettings)).Tag = "";
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("待办", null, (_, _) => Dispatcher.Invoke(OpenTodoWindow)).Tag = "";
         var boardEntry = menu.Items.Add("Agent 工作台", null, (_, _) => Dispatcher.Invoke(OpenWorkbench));
+        boardEntry.Tag = "";
         menu.Opening += (_,_) => boardEntry.Visible = preferences.AgentWorkbenchEnabled;
-        menu.Items.Add("任务通知", null, (_, _) => Dispatcher.Invoke(OpenTaskNoticeInbox));
-        menu.Items.Add("关闭桌宠", null, (_, _) => Dispatcher.Invoke(() => base.Close()));
-        string[] icons = ["\uE7F4", "\uE713", "\uE706", "\uE8F2", "\uE762", "\uE91C", "\uE8BB"];
-        for (int index = 0; index < menu.Items.Count; index++) menu.Items[index].Tag = icons[index];
-        var quietItem = menu.Items.Add(quietHours.MenuLabel, null, (_, _) => Dispatcher.Invoke(ToggleQuietHours));
-        quietItem.Tag = "\uE916";
-        var taskMuteItem = menu.Items.Add(TaskNoticeMuteLabel, null, (_, _) => Dispatcher.Invoke(ToggleTaskNoticeMute));
-        taskMuteItem.Tag = "\uE7ED";
-        var unlockClickThrough = menu.Items.Add("解除鼠标穿透", null, (_, _) => Dispatcher.Invoke(UnlockTodoClickThrough));
-        unlockClickThrough.Tag = "\uE785";
-        unlockClickThrough.Enabled = preferences.TodoNotesClickThrough;
-        var quotaItem = new System.Windows.Forms.ToolStripMenuItem("额度查询") { Tag = "\uE9D9" };
+        menu.Items.Add("任务通知", null, (_, _) => Dispatcher.Invoke(OpenTaskNoticeInbox)).Tag = "";
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("天气", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionWeather).Task.Unwrap()).Tag = "";
+        menu.Items.Add("吐字测试", null, async (_, _) => await Dispatcher.InvokeAsync(SpeakCompanionTest).Task.Unwrap()).Tag = "";
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        var quotaItem = new System.Windows.Forms.ToolStripMenuItem("额度查询") { Tag = "" };
         var codexQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Codex", null, (_, _) => Dispatcher.Invoke(OpenCodexQuota)) { Tag = CompanionBrand.Codex };
         var cursorQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Cursor", null, (_, _) => Dispatcher.Invoke(OpenCursorQuota)) { Tag = CompanionBrand.Cursor };
         var geminiQuotaItem = new System.Windows.Forms.ToolStripMenuItem("Gemini", null, (_, _) => Dispatcher.Invoke(OpenGeminiQuota)) { Tag = CompanionBrand.Gemini };
@@ -802,6 +802,16 @@ public partial class MainWindow
         quotaItem.DropDownItems.Add(geminiQuotaItem);
         menu.Items.Add(quotaItem);
         menu.PrepareQuotaMenu(quotaItem);
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        var quietItem = menu.Items.Add(quietHours.MenuLabel, null, (_, _) => Dispatcher.Invoke(ToggleQuietHours));
+        quietItem.Tag = "";
+        var taskMuteItem = menu.Items.Add(TaskNoticeMuteLabel, null, (_, _) => Dispatcher.Invoke(ToggleTaskNoticeMute));
+        taskMuteItem.Tag = "";
+        var unlockClickThrough = menu.Items.Add("解除鼠标穿透", null, (_, _) => Dispatcher.Invoke(UnlockTodoClickThrough));
+        unlockClickThrough.Tag = "";
+        unlockClickThrough.Enabled = preferences.TodoNotesClickThrough;
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("关闭桌宠", null, (_, _) => Dispatcher.Invoke(() => base.Close())).Tag = "";
         menu.Opening += (_, _) =>
         {
             quietItem.Text = quietHours.MenuLabel;

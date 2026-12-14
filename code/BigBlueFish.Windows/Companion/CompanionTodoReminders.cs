@@ -112,6 +112,8 @@ public partial class MainWindow
                 ResizeMode = ResizeMode.NoResize, Width = Math.Min(365,SystemParameters.WorkArea.Width),
                 SizeToContent = SizeToContent.Height, FontFamily = CompanionSettingsTheme.CuteFont
             };
+            popup.Resources.MergedDictionaries.Add(new ResourceDictionary
+            { Source = new Uri("/BigBlueFish;component/Companion/CompanionSettingsStyles.xaml", UriKind.Relative) });
             popup.SourceInitialized += (_,_) =>
             {
                 var hwnd = new WindowInteropHelper(popup).Handle;
@@ -150,7 +152,7 @@ public partial class MainWindow
             void Line(string text, double size, Brush ink) => panel.Children.Add(new TextBlock
                 { Text = text, FontSize = size, Foreground = ink, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,2,0,2) });
             string[] captions = ["主人，看看今天的安排吧～", "鱼鱼来提醒你啦", "别忘了这件事哦～"];
-            Line(single ? captions[(int)((uint)first.Id.GetHashCode() % captions.Length)] : $"有 {group.Length} 条待办需要关注", 15, Brushes.SteelBlue);
+            Line(single ? captions[(int)((uint)first.Id.GetHashCode() % captions.Length)] : $"有 {group.Length} 条待办需要关注", 15, new SolidColorBrush(Color.FromRgb(0x50, 0x60, 0x98)));
             Line(single ? item.Title : string.Join("、",group.Take(3).Select(a => todoStore.Find(a.Id).Title)) + "…", 19, Brushes.MidnightBlue);
             if (single) Line(string.Join(" · ", new[] { item.Project, todoStore.DueDisplay(item.Due),
                 first.Stage == "advance" ? first.At <= todoStore.Now ? "已到截止时间" : $"还有 {Math.Ceiling((first.At - todoStore.Now).TotalMinutes)} 分钟" :
@@ -168,21 +170,24 @@ public partial class MainWindow
                 }
                 catch (Exception e) when (e is IOException or ArgumentException) { ReportTodoProblem(e.Message); }
             }
-            void ButtonFor(string caption, Action work)
+            void ButtonFor(string caption, Action work, bool primary = false)
             {
-                var btn = new Button { Content = caption, Padding = new Thickness(7,5,7,5), Margin = new Thickness(0,3,4,0) };
+                var btn = new Button { Content = caption, Padding = new Thickness(10,5,10,5), Margin = new Thickness(0,3,4,0), MinHeight = 30 };
+                if (primary && reminderPopup?.TryFindResource("FishPrimaryButtonStyle") is Style primaryStyle)
+                    btn.Style = primaryStyle;
                 btn.Click += (_,_) => Act(work);
                 buttons.Children.Add(btn);
             }
-            if (single) ButtonFor("已完成", () => todoStore.SetCompleted(first.Id,true));
-            var delay = new ComboBox { ItemsSource = new[] { 5,10,30 }, SelectedItem = preferences.TodoSnooze, ToolTip = "延后分钟数", Margin = new Thickness(0,3,3,0) };
+            if (single) ButtonFor("已完成", () => todoStore.SetCompleted(first.Id,true), primary: true);
+            var delay = new ComboBox { ItemsSource = new[] { 5,10,30 }, SelectedItem = preferences.TodoSnooze, ToolTip = "延后分钟数", Margin = new Thickness(0,3,3,0), MinHeight = 30, MinWidth = 64 };
             buttons.Children.Add(delay);
             ButtonFor("分钟后提醒", () => reminderService.Snooze(group.Select(a => a.Id),(int)delay.SelectedItem));
             ButtonFor("查看", () => { OpenTodoWindow(); focusTodo?.Invoke(single ? first.Id : ""); });
             ButtonFor("关闭", () => { });
             panel.Children.Add(buttons);
-            stack.Children.Add(new Border { Background = Brushes.FloralWhite, BorderBrush = Brushes.LightSteelBlue,
-                BorderThickness = new Thickness(1), Padding = new Thickness(14), CornerRadius = new CornerRadius(14),
+            stack.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xFB, 0xF4)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xDD, 0xE7, 0xF7)),
+                BorderThickness = new Thickness(1), Padding = new Thickness(14), CornerRadius = new CornerRadius(18),
                 Margin = new Thickness(0,5,0,0), Child = panel });
         }
     }

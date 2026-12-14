@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -26,30 +26,27 @@ public partial class MainWindow
             Foreground = new SolidColorBrush(Color.FromRgb(80, 96, 152)),
             VerticalAlignment = VerticalAlignment.Center
         };
-        var settings = new MenuItem { Header = "设置" };
-        settings.Icon = Icon("\uE713");
-        settings.Click += (_, _) => { companionContextMenu.IsOpen = false; OpenCompanionSettings(); };
-        var weather = new MenuItem { Header = "天气" };
-        weather.Icon = Icon("\uE706");
-        weather.Click += async (_, _) => { companionContextMenu.IsOpen = false; await SpeakCompanionWeather(); };
-        companionContextMenu.Items.Add(settings);
-        companionContextMenu.Items.Add(weather);
-        var test = new MenuItem { Header = "吐字测试" };
-        test.Icon = Icon("\uE8F2");
-        test.Click += async (_, _) => { companionContextMenu.IsOpen = false; await SpeakCompanionTest(); };
-        companionContextMenu.Items.Add(test);
-        var balance = new MenuItem { Header = "看看余额" };
-        balance.Icon = Icon("\uE825");
-        balance.Click += async (_, _) => { companionContextMenu.IsOpen = false; await SpeakCompanionBalance(); };
-        companionContextMenu.Items.Add(balance);
-        var hide = new MenuItem { Header = "隐藏桌宠" };
-        hide.Icon = Icon("\uE8A7");
-        hide.Click += (_, _) => { companionContextMenu.IsOpen = false; HideCompanion(); };
-        companionContextMenu.Items.Add(hide);
-        var quiet = new MenuItem { Header = quietHours.MenuLabel, Icon = Icon("\uE916") };
-        quiet.Click += (_, _) => { companionContextMenu.IsOpen = false; ToggleQuietHours(); };
-        companionContextMenu.Items.Add(quiet);
-        var quota = new MenuItem { Header = "额度查询", Icon = Icon("\uE9D9") };
+        MenuItem Item(string header, string glyph, RoutedEventHandler click)
+        {
+            var item = new MenuItem { Header = header, Icon = Icon(glyph) };
+            item.Click += click;
+            return item;
+        }
+        void Add(params object[] entries)
+        {
+            foreach (var entry in entries) companionContextMenu.Items.Add(entry);
+        }
+
+        var settings = Item("设置", "", (_, _) => { companionContextMenu.IsOpen = false; OpenCompanionSettings(); });
+        var todos = Item("待办", "", (_, _) => { companionContextMenu.IsOpen = false; OpenTodoWindow(); });
+        var board = Item("Agent 工作台", "", (_, _) => { companionContextMenu.IsOpen = false; OpenWorkbench(); });
+        var notices = Item("任务通知", "", (_, _) => { companionContextMenu.IsOpen = false; OpenTaskNoticeInbox(); });
+        var weather = Item("天气", "", async (_, _) => { companionContextMenu.IsOpen = false; await SpeakCompanionWeather(); });
+        var test = Item("吐字测试", "", async (_, _) => { companionContextMenu.IsOpen = false; await SpeakCompanionTest(); });
+        var balance = Item("看看余额", "", async (_, _) => { companionContextMenu.IsOpen = false; await SpeakCompanionBalance(); });
+        var quiet = Item(quietHours.MenuLabel, "", (_, _) => { companionContextMenu.IsOpen = false; ToggleQuietHours(); });
+        var hide = Item("隐藏桌宠", "", (_, _) => { companionContextMenu.IsOpen = false; HideCompanion(); });
+        var quota = new MenuItem { Header = "额度查询", Icon = Icon("") };
         var codexQuota = new MenuItem { Header = "Codex", Icon = CompanionBrandIcons.Create(CompanionBrand.Codex) };
         System.Windows.Automation.AutomationProperties.SetAutomationId(codexQuota, "codex-quota-menu");
         codexQuota.Click += (_, _) => OpenCodexQuota();
@@ -62,9 +59,16 @@ public partial class MainWindow
         quota.Items.Add(codexQuota);
         quota.Items.Add(cursorQuota);
         quota.Items.Add(geminiQuota);
-        companionContextMenu.Items.Add(quota);
-        companionContextMenu.Opened += (_, _) => quiet.Header = quietHours.MenuLabel;
-        companionContextMenu.Opened += (_, _) => { weather.IsEnabled = !PuppetActive; test.IsEnabled = !PuppetActive; };
+
+        Add(settings, new Separator(), todos, board, notices, new Separator(),
+            weather, test, balance, new Separator(), quota, new Separator(), quiet, hide);
+        companionContextMenu.Opened += (_, _) =>
+        {
+            quiet.Header = quietHours.MenuLabel;
+            board.Visibility = preferences.AgentWorkbenchEnabled ? Visibility.Visible : Visibility.Collapsed;
+            weather.IsEnabled = !PuppetActive;
+            test.IsEnabled = !PuppetActive;
+        };
     }
 
     private async Task SpeakCompanionBalance()

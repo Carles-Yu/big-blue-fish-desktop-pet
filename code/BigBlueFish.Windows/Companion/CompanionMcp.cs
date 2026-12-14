@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -81,8 +81,12 @@ public partial class MainWindow
     }
     private void RefreshMcpMenuAvailability()
     {
-        if (companionContextMenu != null) foreach (int index in new[] { 1, 2 }) if (companionContextMenu.Items[index] is MenuItem item) item.IsEnabled = !PuppetActive;
-        if (notifyIcon?.ContextMenuStrip != null) foreach (int index in new[] { 2, 3 }) notifyIcon.ContextMenuStrip.Items[index].Enabled = !PuppetActive;
+        if (companionContextMenu != null)
+            foreach (var item in companionContextMenu.Items.OfType<MenuItem>())
+                if (item.Header is "天气" or "吐字测试") item.IsEnabled = !PuppetActive;
+        if (notifyIcon?.ContextMenuStrip != null)
+            foreach (System.Windows.Forms.ToolStripItem item in notifyIcon.ContextMenuStrip.Items)
+                if (item.Text is "天气" or "吐字测试") item.Enabled = !PuppetActive;
     }
     private void ShowMcpSpeech(string text)
     {

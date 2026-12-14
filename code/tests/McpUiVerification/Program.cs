@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+using System.Linq;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
@@ -307,7 +308,7 @@ internal static class Program
                 DragPetByMouse(); Check((string)Read("currentAction") == "待机呼吸休闲","Actual drag preserves puppet idle");
                 Invoke("ClickAnimation"); Check((string)Read("currentAction") == "待机呼吸休闲", "Click cannot switch puppet animation");
                 var context = (ContextMenu)Read("companionContextMenu");
-                Check(!((MenuItem)context.Items[1]).IsEnabled && !((MenuItem)context.Items[2]).IsEnabled, "Weather and speech-test disabled");
+                Check(!context.Items.OfType<MenuItem>().Single(i => i.Header?.ToString() == "天气").IsEnabled && !context.Items.OfType<MenuItem>().Single(i => i.Header?.ToString() == "吐字测试").IsEnabled, "Weather and speech-test disabled");
                 client.Data("say_next", new { text = "下次节奏原文" }); Field("nextSpeech", DateTime.UtcNow.AddMinutes(-1)); Pump(300);
                 Check(((TextBlock)Read("bubbleText")).Text == raw, "Puppet never consumes scheduled speech");
                 client.Data("interrupt_action", new { action = "点击回应-元气挥手" }); Pump(250);
@@ -337,7 +338,7 @@ internal static class Program
                     File.WriteAllBytes(name + ".png", bytes);
                 }
                 client.Data("update_settings", new { settings = new { PuppetMode = false } });
-                Check(((MenuItem)context.Items[1]).IsEnabled && ((MenuItem)context.Items[2]).IsEnabled, "Normal menu restored");
+                Check(context.Items.OfType<MenuItem>().Single(i => i.Header?.ToString() == "天气").IsEnabled && context.Items.OfType<MenuItem>().Single(i => i.Header?.ToString() == "吐字测试").IsEnabled, "Normal menu restored");
                 Check((bool)Invoke("ConsumeMcpSpeech")!, "Queued original text available on return to cadence");
                 Wait(() => ((TextBlock)Read("bubbleText")).Text == "下次节奏原文", 3, "Scheduled MCP text exact");
                 answer = AnswerPuppet(true); client.Data("update_settings", new { settings = new { PuppetMode = true } }); answer.Stop();

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Linq;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -31,7 +32,8 @@ static class Program
                 } else if(stage==1 && Read("modelInstaller") is Window window && window.IsVisible) {
                     picker=window; stage=2;
                     var tray=(CompanionTrayIcon)Read("notifyIcon")!;
-                    tray.ContextMenuStrip!.Items[4].PerformClick(); trayClosed=true;
+                    var close = tray.ContextMenuStrip!.Items.Cast<System.Windows.Forms.ToolStripItem>().Single(i => i.Text == "关闭桌宠");
+                    ((System.Windows.Forms.ToolStripMenuItem)close).PerformClick(); trayClosed=true;
                 } else if(stage==2 && !pet.IsVisible && picker?.IsVisible==true) {
                     try { Invoke("RestoreCompanion"); }
                     catch(TargetInvocationException error) when(error.InnerException is InvalidOperationException) { reproduced=true; }
