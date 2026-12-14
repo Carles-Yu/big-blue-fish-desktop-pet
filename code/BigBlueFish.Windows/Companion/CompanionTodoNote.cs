@@ -84,10 +84,10 @@ internal sealed class CompanionTodoNote : Window
     private void Render()
     {
         var key = System.Text.Json.JsonSerializer.Serialize(store.Describe(item)) + "|" + item.Kind + "|" + item.Body + "|" + item.Collapsed + "|" + item.Pinned + "|" + item.DismissedFromDesktop + appearance;
+        if (key == renderedKey) return;
         Topmost = appearance.Topmost;
         Opacity = Math.Clamp(appearance.Opacity, .3, 1);
         Width = WidthFor(appearance.FontSize);
-        if (key == renderedKey) return;
         renderedKey = key;
 
         double size = appearance.FontSize;
@@ -347,7 +347,16 @@ internal sealed class CompanionTodoNote : Window
     private void Run(Action action)
     {
         try { action(); }
-        catch (Exception error) when (error is System.IO.IOException or ArgumentException) { report(error.Message); }
+        catch (Exception error) when (error is System.IO.IOException or ArgumentException)
+        {
+            if (store.Items.FirstOrDefault(t => t.Id == item.Id) is { } saved)
+            {
+                renderedKey = "";
+                Update(saved, appearance);
+                if (saved.Left.HasValue && saved.Top.HasValue) { Left = saved.Left.Value; Top = saved.Top.Value; }
+            }
+            report(error.Message);
+        }
     }
 
     internal void SetClickThrough(bool enabled)

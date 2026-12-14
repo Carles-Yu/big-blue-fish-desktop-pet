@@ -48,6 +48,9 @@
           "SQLitePCLRaw.core": "2.1.12"
         }
       },
+      "bigbluefish.desktophooks": {
+        "type": "Project"
+      },
       "bigbluefish.memory": {
         "type": "Project",
         "dependencies": {

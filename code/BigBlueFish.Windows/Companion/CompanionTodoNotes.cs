@@ -33,6 +33,8 @@ public partial class MainWindow : ICompanionTodoSnapHost
             {
                 todoStore = new TodoStore(TodoStore.DefaultDirectory());
                 todoStore.Changed += QueueTodoRefresh;
+                if (todoStore.RecoveryMessage is { } message)
+                    Dispatcher.BeginInvoke(() => ReportTodoProblem(message));
             }
             catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
             {
@@ -67,14 +69,14 @@ public partial class MainWindow : ICompanionTodoSnapHost
         if (todoRefreshQueued) return;
         todoRefreshQueued = true;
         // Deferred so a note may finish its own click handler before it is re-rendered or closed.
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { todoRefreshQueued = false; RefreshTodoNotes(); todoInbox?.Sync(); });
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { todoRefreshQueued = false; RefreshTodoNotes(); });
     }
 
     private TodoNoteAppearance TodoAppearance => new(preferences.TodoNotesTopmost, preferences.TodoNotesOpacity, preferences.TodoNotesFontSize, preferences.TodoNotesAppearance);
 
     private bool TodoNotesShouldShow(bool fullscreen) => preferences.TodoNotesVisible && (!fullscreen || preferences.TodoNotesShowOnFullscreen);
 
-    private void RefreshTodoNotes()
+    private void RefreshTodoNotes(bool resetLayout = false)
     {
         if (todoStore == null || companionClosed) return;
         var look = TodoAppearance;
@@ -120,15 +122,16 @@ public partial class MainWindow : ICompanionTodoSnapHost
             }
             var note = todoNotes[item.Id];
             double width = note.ActualWidth >= 1 ? note.ActualWidth : CompanionTodoNote.WidthFor(preferences.TodoNotesFontSize);
-            layout.Add(new CompanionTodoSnap.LayoutItem(item.Id, item.Left, item.Top, width, note.MeasurePlacementHeight(), true));
+            layout.Add(new CompanionTodoSnap.LayoutItem(item.Id, resetLayout ? null : item.Left, resetLayout ? null : item.Top, width, note.MeasurePlacementHeight(), true));
         }
-        foreach (var placed in CompanionTodoSnap.PlaceUnpositioned(layout, ToScreenBox(area)))
+        var placements = CompanionTodoSnap.PlaceUnpositioned(layout, ToScreenBox(area));
+        try { todoStore.SetPositions(placements.Select(x => (x.Id, x.Left, x.Top))); }
+        catch (System.IO.IOException error) { ReportTodoProblem(error.Message); placements = []; }
+        foreach (var placed in placements)
         {
             if (!todoNotes.TryGetValue(placed.Id, out var note)) continue;
             note.Left = placed.Left;
             note.Top = placed.Top;
-            try { todoStore.SetPosition(placed.Id, placed.Left, placed.Top); }
-            catch (Exception error) when (error is System.IO.IOException or ArgumentException) { }
         }
         foreach (var item in todoStore.Items)
         {
@@ -336,7 +339,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
         void Toggle(string label, bool value, Action<bool> change)
         {
             var box = new CheckBox { Content = label, IsChecked = value, Margin = new Thickness(0, 7, 0, 7) };
-            box.Click += (_, _) => { change(box.IsChecked == true); SaveCompanion(); RefreshTodoNotes(); };
+            box.Click += (_, _) => { change(box.IsChecked == true); SaveCompanion(); QueueTodoRefresh(); };
             panel.Children.Add(box);
         }
         Toggle("显示待办便签", preferences.TodoNotesVisible, v => preferences.TodoNotesVisible = v);
@@ -350,12 +353,18 @@ public partial class MainWindow : ICompanionTodoSnapHost
         AddClickThroughHotkeySettings(panel);
         Toggle("其他应用全屏时显示便签", preferences.TodoNotesShowOnFullscreen, v => preferences.TodoNotesShowOnFullscreen = v);
         Toggle("新备忘录自动贴到桌面", preferences.AutoShowNewMemos, v => preferences.AutoShowNewMemos = v);
+        var debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
+        debounce.Tick += (_, _) =>
+        {
+            debounce.Stop();
+            if (!companionClosed) { SaveCompanion(); QueueTodoRefresh(); }
+        };
         Slider Range(string name, Func<double, string> format, double min, double max, double step, double value, Action<double> change)
         {
             var label = new TextBlock { Text = name + "：" + format(value), Margin = new Thickness(0, 12, 0, 4) };
             var slider = new Slider { Minimum = min, Maximum = max, Value = value, TickFrequency = step, IsSnapToTickEnabled = true };
             System.Windows.Automation.AutomationProperties.SetName(slider, name);
-            slider.ValueChanged += (_, _) => { change(slider.Value); label.Text = name + "：" + format(slider.Value); SaveCompanion(); RefreshTodoNotes(); };
+            slider.ValueChanged += (_, _) => { change(slider.Value); label.Text = name + "：" + format(slider.Value); debounce.Stop(); debounce.Start(); };
             panel.Children.Add(label); panel.Children.Add(slider);
             return slider;
         }
@@ -406,11 +415,15 @@ public partial class MainWindow : ICompanionTodoSnapHost
         reset.Click += (_, _) =>
         {
             if (todoStore == null) return;
-            foreach (var note in todoNotes.Values) note.Hide();
-            try { todoStore.ResetPositions(); }
-            catch (System.IO.IOException error) { ReportTodoProblem(error.Message); }
-            RefreshTodoNotes();
+            RefreshTodoNotes(true);
         };
+        var folder = new Button { Content = "打开待办数据目录", Padding = new Thickness(8) };
+        folder.Click += (_, _) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { TodoStore.DefaultDirectory() } }); }
+            catch (System.ComponentModel.Win32Exception error) { ReportTodoProblem(error.Message); }
+        };
+        panel.Children.Add(folder);
         panel.Children.Add(reset);
     }
 

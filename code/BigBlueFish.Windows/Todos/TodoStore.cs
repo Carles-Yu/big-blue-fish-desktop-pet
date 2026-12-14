@@ -93,50 +93,111 @@ public sealed class TodoStore
         public List<TodoItem> Items { get; set; } = new();
     }
 
+    public string? RecoveryMessage { get; private set; }
+    public bool Protected { get; private set; }
+    private byte[]? snapshot;
+    private string Backup(int i) => path + ".bak" + (i == 0 ? "" : "." + i);
+
+    private static List<TodoItem> Decode(byte[] bytes)
+    {
+        using var doc = JsonDocument.Parse(bytes);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Version", out var version)
+            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != 1
+            || !root.TryGetProperty("Items", out var list) || list.ValueKind != JsonValueKind.Array)
+            throw new JsonException();
+        var result = list.Deserialize<List<TodoItem>>()!;
+        var ids = new HashSet<string>();
+        foreach (var item in result)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.Id) || !ids.Add(item.Id)
+                || string.IsNullOrWhiteSpace(item.Title) || !Kinds.Contains(item.Kind)
+                || !Priorities.Contains(item.Priority) || item.Subtasks == null
+                || item.Subtasks.Any(t => t == null || string.IsNullOrWhiteSpace(t.Id) || string.IsNullOrWhiteSpace(t.Title))
+                || item.Subtasks.Select(t => t.Id).Distinct().Count() != item.Subtasks.Count)
+                throw new JsonException();
+        }
+        return result;
+    }
+
     private void Load()
     {
-        foreach (var candidate in new[] { path, path + ".bak" })
+        foreach (var candidate in Enumerable.Range(0, 5).Select(Backup).Prepend(path))
         {
-            if (!File.Exists(candidate)) continue;
             try
             {
-                var file = JsonSerializer.Deserialize<TodoFile>(File.ReadAllText(candidate));
-                if (file?.Items == null) throw new JsonException("缺少 Items。");
-                items = file.Items.Where(i => !string.IsNullOrWhiteSpace(i.Id) && !string.IsNullOrWhiteSpace(i.Title)).ToList();
-                foreach (var item in items)
-                {
-                    item.Subtasks ??= new();
-                    if (!Kinds.Contains(item.Kind)) item.Kind = DefaultKind;
-                    if (!Priorities.Contains(item.Priority)) item.Priority = DefaultPriority;
-                }
+                var bytes = File.ReadAllBytes(candidate);
+                items = Decode(bytes);
+                snapshot = bytes;
+                Protected = false;
+                if (candidate != path) RecoveryMessage = "待办已从 " + Path.GetFileName(candidate) + " 恢复，请核对最近修改。";
                 return;
             }
-            catch (Exception error) when (error is JsonException or IOException or NotSupportedException)
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+            catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
             {
-                // Keep an unreadable file aside instead of overwriting the user's notes on the next save.
-                if (candidate == path)
-                    try { File.Copy(path, path + ".unreadable-" + clock().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture), true); } catch (IOException) { }
+                Protected = true;
+                if (candidate == path && e is JsonException)
+                    try { File.Copy(path, path + ".unreadable-" + Guid.NewGuid().ToString("N")); }
+                    catch (Exception copy) when (copy is IOException or UnauthorizedAccessException) { }
             }
         }
-        items = new();
+        if (Protected) RecoveryMessage = "待办文件和备份无法读取，已禁止写入。请检查数据目录并恢复后重启。";
     }
+
+    private static void AtomicWrite(string target, byte[] bytes)
+    {
+        var temp = target + ".tmp";
+        File.WriteAllBytes(temp, bytes);
+        if (File.Exists(target)) File.Replace(temp, target, null);
+        else File.Move(temp, target);
+    }
+
+    private bool normalizedBackups;
 
     private void Save()
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(new TodoFile { Items = items }, FileOptions), new UTF8Encoding(false));
-        if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
-        else File.Move(temp, path);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new TodoFile { Items = items }, FileOptions);
+        if (snapshot != null)
+        {
+            // Copy newest valid generations before replacing the primary. Never rotate a corrupt primary.
+            if (normalizedBackups)
+            {
+                for (int i = 4; i > 0; i--)
+                    if (File.Exists(Backup(i - 1))) File.Move(Backup(i - 1), Backup(i), true);
+                AtomicWrite(Backup(0), snapshot);
+            }
+            else
+            {
+                var history = new List<byte[]> { snapshot };
+                for (int i = 0; i < 5 && history.Count < 5; i++)
+                {
+                    if (!File.Exists(Backup(i))) continue;
+                    var previous = File.ReadAllBytes(Backup(i));
+                    if (history[^1].AsSpan().SequenceEqual(previous)) continue;
+                    try { Decode(previous); history.Add(previous); }
+                    catch (JsonException) { }
+                }
+                for (int i = history.Count - 1; i >= 0; i--) AtomicWrite(Backup(i), history[i]);
+                normalizedBackups = true;
+            }
+        }
+        AtomicWrite(path, bytes);
+        snapshot = bytes;
     }
 
-    // Applies a mutation and persists it; on a write failure, memory is restored from disk so the
-    // desktop never shows a note that was not actually saved.
     private T Commit<T>(Func<T> change, bool notify = true)
     {
+        if (Protected) throw new IOException(RecoveryMessage);
         T result;
         try { result = change(); Save(); }
-        catch (IOException) { Load(); throw new IOException("待办便签未能保存，请检查本机目录权限。"); }
-        catch (UnauthorizedAccessException) { Load(); throw new IOException("待办便签未能保存，请检查本机目录权限。"); }
+        catch (Exception e)
+        {
+            items = snapshot == null ? new() : Decode(snapshot);
+            if (e is IOException or UnauthorizedAccessException)
+                throw new IOException("待办便签未能保存，已回滚，请检查本机目录权限和磁盘空间。", e);
+            throw;
+        }
         if (notify) Changed?.Invoke();
         return result;
     }
@@ -414,6 +475,18 @@ public sealed class TodoStore
 
     public void SetPosition(string id, double left, double top) =>
         Commit(() => { var item = Find(id); item.Left = left; item.Top = top; return 0; }, false);
+
+    public void SetPositions(IEnumerable<(string Id, double Left, double Top)> positions)
+    {
+        var changes = positions.Select(t => (Item: Find(t.Id), t.Left, t.Top))
+            .Where(t => t.Item.Left != t.Left || t.Item.Top != t.Top).ToArray();
+        if (changes.Length == 0) return;
+        Commit(() =>
+        {
+            foreach (var t in changes) { t.Item.Left = t.Left; t.Item.Top = t.Top; }
+            return 0;
+        }, false);
+    }
 
     public void ResetPositions() => Commit(() => { foreach (var item in items) { item.Left = null; item.Top = null; } return 0; });
 

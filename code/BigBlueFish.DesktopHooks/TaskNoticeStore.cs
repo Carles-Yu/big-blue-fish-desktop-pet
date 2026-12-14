@@ -24,7 +24,8 @@ public sealed record TaskNotice(
     TaskNoticeSourceKind SourceKind,
     TaskNoticeSessionKey? SessionKey,
     bool Read = false,
-    bool DismissedFromOverlay = false)
+    bool DismissedFromOverlay = false,
+    string? Source = null, string? TaskId = null, string? Summary = null, string? TaskTitle = null)
 {
     public static string LocalTime(DateTimeOffset time)
     {
@@ -67,17 +68,35 @@ public sealed class TaskNoticeStore
     public string EventStatus(string tool) =>
         LastReceived(tool) is { } time ? "最近一次：" + TaskNotice.LocalTime(time) : "尚未收到过事件";
 
-    public bool Enqueue(string tool, string? project, string status, TaskNoticeSourceKind sourceKind, TaskNoticeSessionKey? sessionKey = null)
+    public bool Enqueue(string tool, string? project, string status, TaskNoticeSourceKind sourceKind, TaskNoticeSessionKey? sessionKey = null,
+        string? source = null, string? taskId = null, string? summary = null, string? title = null)
     {
         var now = clock().ToUniversalTime();
-        if (sourceKind != TaskNoticeSourceKind.OfficialHook || string.IsNullOrWhiteSpace(sessionKey?.SessionId))
+        bool official = sourceKind == TaskNoticeSourceKind.OfficialHook;
+        source = official ? tool : source;
+        if (string.IsNullOrWhiteSpace(sessionKey?.SessionId) || !official && string.IsNullOrWhiteSpace(source))
             sessionKey = null;
-        if (sessionKey != null && data.Items.Any(item => item.Tool == tool && item.SessionKey == sessionKey &&
-                item.Status == status && item.CreatedAt <= now && now - item.CreatedAt <= DuplicateWindow))
+        foreach (var item in data.Items)
+        {
+            var origin = item.Source ?? (item.SourceKind == TaskNoticeSourceKind.OfficialHook ? item.Tool : null);
+            if (source == null || !string.Equals(source, origin, StringComparison.OrdinalIgnoreCase)) continue;
+            if (official && item.SourceKind == sourceKind && sessionKey != null && item.SessionKey == sessionKey &&
+                item.Status == status && item.CreatedAt <= now && now - item.CreatedAt <= DuplicateWindow) return false;
+            if (!official && taskId != null && item.TaskId == taskId && status == item.Status && status != "等待确认") return false;
+            if (item.SourceKind == sourceKind || sessionKey?.TurnId == null || item.SessionKey != sessionKey ||
+                status == "等待确认" || item.Status == "等待确认") continue;
+            if (item.TaskId != null && taskId != null && item.TaskId != taskId) continue;
+            if (!official)
+            {
+                var merged = item with { Source = source, TaskId = taskId ?? item.TaskId, Summary = summary ?? item.Summary,
+                    TaskTitle = title ?? project, Status = item.Status == "结束了" ? status : item.Status };
+                Commit(data with { Items = data.Items.Select(x => x.Id == item.Id ? merged : x).ToArray() });
+            }
             return false;
+        }
 
         var notice = new TaskNotice(Guid.NewGuid().ToString("N"), tool,
-            string.IsNullOrWhiteSpace(project) ? null : project.Trim(), status, now, sourceKind, sessionKey);
+            string.IsNullOrWhiteSpace(project) ? null : project.Trim(), status, now, sourceKind, sessionKey, Source: source, TaskId: taskId, Summary: summary, TaskTitle: title);
         var received = new Dictionary<string, DateTimeOffset>(data.LastReceived) { [tool] = now };
         Commit(data with { Items = NewestFirst(data.Items.Prepend(notice)), LastReceived = received });
         return true;

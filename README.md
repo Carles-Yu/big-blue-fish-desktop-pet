@@ -4,7 +4,15 @@
 
 鱼鱼准备了一百多种可爱的动作表情，平时会在桌面上呼吸、哼歌、伸懒腰、吃零食、玩耍，到了饭点会认真吃饭，到了节日会换上应景的小活动，被点一下、被拎起来时也有专门设计的反应。每次启动，她都会提起裙摆向主人行礼请安；关闭时，也会用同样的礼仪和主人道别。
 
-当前源码版本为 **1.1.0**，最近发布的安装包仍为 1.0.1，请前往 [GitHub Releases](https://github.com/Bai-Cute/big-blue-fish-desktop-pet/releases/latest) 下载。
+维护版源码 **1.1.1** · [维护版发布页](https://github.com/Carles-Yu/big-blue-fish-desktop-pet/releases) · [上游发布页](https://github.com/Bai-Cute/big-blue-fish-desktop-pet/releases) · [维护指南](docs/PROJECT_BRIEF.md)
+
+Windows 维护版可用桌面便签、待办收纳箱和任务通知收件箱。托盘打开「待办」，拖动便签对齐，收起后从收纳箱贴回。数据在本机保存，最多保留五份历史备份。通知摘要默认不写入磁盘。
+
+| 能力 | Windows 标准版 | Windows Safe | Linux 标准版 / Safe |
+|---|---|---|---|
+| 手动待办、贴边收纳、官方结束事件 | 支持 | 支持 | 暂无 |
+| MCP 待办、任务通知与提问 | 支持 | 关闭 | 暂无 |
+| 基础 MCP 工具 | 支持 | 关闭 | 9 个 / 关闭 |
 
 <p align="center">
   <img src="docs/images/bigbluefish-rest-transparent.png" width="38%" alt="蓝色大肥鱼休息状态" />
@@ -63,7 +71,7 @@
 
 ## 安装
 
-普通用户请从 [GitHub Releases](https://github.com/Bai-Cute/big-blue-fish-desktop-pet/releases/latest) 下载对应系统的安装包。每个平台都提供标准版和无MCP版，文件名中带 `Safe` 的是无MCP版，各安装包都附有配套的 `.sha256` 校验文件。
+维护版请查看上方维护版发布页，以页面实际附件为准。下表为[上游版本示例](https://github.com/Bai-Cute/big-blue-fish-desktop-pet/releases/latest)。每个平台都提供标准版和无MCP版，文件名中带 `Safe` 的是无MCP版，各安装包都附有配套的 `.sha256` 校验文件。
 
 | 平台 | 标准版 | 无MCP版 |
 | --- | --- | --- |

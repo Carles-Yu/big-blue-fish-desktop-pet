@@ -114,6 +114,27 @@ try
     Check(recovered.Items.Count >= 2, "Backup loaded when the main file is unreadable");
     Check(Directory.GetFiles(root, "todos.json.unreadable-*").Length == 1, "Unreadable file preserved, not overwritten");
 
+    Check(JsonDocument.Parse(File.ReadAllText(recovered.FilePath + ".bak")).RootElement.GetProperty("Items").GetArrayLength() > 0, "valid backup before save");
+    recovered.ResetPositions();
+    Check(JsonDocument.Parse(File.ReadAllText(recovered.FilePath + ".bak")).RootElement.GetProperty("Items").GetArrayLength() > 0, "valid backup after recovery save");
+    foreach (var bad in new[] { "{}", """{"Version":1,"Items":[null]}""", """{"Version":2,"Items":[]}""", """{"Version":1,"Items":[{"Id":"x","Title":"a"},{"Id":"x","Title":"b"}]}""" })
+    {
+        File.WriteAllText(recovered.FilePath,bad);
+        Check(new TodoStore(root).Items.Count > 0, "invalid structure falls back");
+    }
+    recovered.ResetPositions();
+    var guard = Path.Combine(root,"guard");
+    Directory.CreateDirectory(guard);
+    File.WriteAllText(Path.Combine(guard,"todos.json"),"{}");
+    var locked = new TodoStore(guard);
+    try { locked.ResetPositions(); throw new Exception("invalid save"); } catch (IOException) { }
+    Check(locked.Protected && File.ReadAllText(locked.FilePath) == "{}", "protected store");
+    var bulk = new TodoStore(Path.Combine(root,"bulk"));
+    for (int i=0;i<50;i++) bulk.Add(J(new { title="n"+i }));
+    bulk.SetPositions(bulk.Items.Select((x,i) => (x.Id,(double)i,0d)));
+    Check(new TodoStore(Path.GetDirectoryName(bulk.FilePath)!).Items.All(x => x.Left != null)
+        && !File.ReadAllText(bulk.FilePath+".bak").Contains("\"Left\": 0")
+        && Directory.GetFiles(Path.GetDirectoryName(bulk.FilePath)!,"*.bak*").Length == 5, "one bulk commit with five generations");
     // Memos live in the same store, default source is 聊天, and MCP list_todos does not mix them in.
     var memo = recovered.AddMemo("带伞提醒", "明天出门记得带折叠伞");
     Check(memo.Kind == TodoStore.MemoKind && memo.Source == "聊天" && memo.Body == "明天出门记得带折叠伞", "Memo stored with kind=memo and source=聊天");

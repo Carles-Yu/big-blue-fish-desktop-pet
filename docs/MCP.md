@@ -262,7 +262,7 @@ Windows 位置字段是 `Left`、`Top`，Linux 为 `X`、`Y`；它们描述角�
 {"name":"notify_task","arguments":{"title":"蓝色大肥鱼 · 聊天界面","message":"修改和相关测试已完成，请查看交付结果。","status":"completed"}}
 ```
 
-status 仅 completed / failed；title 1–120 字符，message 1–2000。历史工具名为「任务」，项目取 title，状态为「已完成」或「未能完成」。任务通知已启用且未静音时，请求显示左上角卡片和 Windows 托盘气球。message 只用于气球，气球标题和正文受系统长度限制。accepted=true,userRead=false 表示已存入收件箱，初始状态为未读。MCP 任务通知开关关闭或历史写入失败时返回 accepted=false。静音期间仍可写入未读通知。
+status 仅 completed / failed；title 1–120 字符，message 1–2000。历史工具名为「任务」，项目取 title，状态为「已完成」或「未能完成」。任务通知已启用且未静音时，请求显示左上角卡片和 Windows 托盘气球。可选 source、task_id、session_id、turn_id。跨渠道合并要求来源一致且会话与轮次都相同。重复请求不再弹卡，返回 accepted=false。message 默认只用于气球，用户开启本机保存后续任务摘要后也在详情显示，气球标题和正文受系统长度限制。accepted=true,userRead=false 表示已存入收件箱，初始状态为未读。MCP 任务通知开关关闭或历史写入失败时返回 accepted=false。静音期间仍可写入未读通知。
 
 ```json
 {"name":"ask_user","arguments":{"title":"聊天界面 · 需要你决定","question":"发送按钮放在哪里？","options":["右下角","输入框右侧"],"timeout_seconds":300}}

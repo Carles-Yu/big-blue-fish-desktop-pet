@@ -168,17 +168,18 @@ public partial class MainWindow
     });
 
     private bool EnqueueTaskNotice(string tool, string? projectName, string status, TaskNoticeSourceKind source,
-        TaskNoticeSessionKey? sessionKey = null)
+        TaskNoticeSessionKey? sessionKey = null, string? origin = null, string? taskId = null,
+        string? summary = null, string? title = null)
     {
         if (companionClosed || exitAnimation || !preferences.TaskNoticeEnabled(tool))
             return false;
-        return UpdateTaskNoticeStore(store => store.Enqueue(tool, projectName, status, source, sessionKey));
+        return UpdateTaskNoticeStore(store => store.Enqueue(tool, projectName, status, source, sessionKey, origin, taskId, preferences.SaveTaskSummaries ? summary : null, title));
     }
 
     private void ShowDesktopHookReminder(DesktopHookReminder reminder)
     {
         if (!EnqueueTaskNotice(DesktopHookParser.AppName(reminder.Source), reminder.ProjectName,
-            DesktopHookParser.ResultPhrase(reminder.Outcome), TaskNoticeSourceKind.OfficialHook, reminder.SessionKey) || TaskNoticesMuted)
+            DesktopHookParser.ResultPhrase(reminder.Outcome), TaskNoticeSourceKind.OfficialHook, reminder.SessionKey, summary: reminder.Message) || TaskNoticesMuted)
             return;
         notifyIcon?.ShowBalloonTip(
             10000,
@@ -264,6 +265,7 @@ public partial class MainWindow
         AddToolToggle("Cursor", preferences.CursorTaskNotices, value => preferences.CursorTaskNotices = value);
         AddToolToggle("Codex", preferences.CodexTaskNotices, value => preferences.CodexTaskNotices = value);
         AddToolToggle("Gemini", preferences.GeminiTaskNotices, value => preferences.GeminiTaskNotices = value);
+        AddToolToggle("本机保存后续任务摘要", preferences.SaveTaskSummaries, value => preferences.SaveTaskSummaries = value);
         var mcpToggle = AddToolToggle("MCP notify_task", preferences.McpTaskNotices, value => preferences.McpTaskNotices = value);
 #if COMPANION_SAFE
         mcpToggle.IsEnabled = false;

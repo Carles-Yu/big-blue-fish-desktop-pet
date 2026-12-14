@@ -221,6 +221,11 @@ try
 {
     var path = Path.Combine(directory, "notices.json");
     var now = new DateTimeOffset(2026, 11, 26, 16, 51, 0, TimeSpan.FromHours(8));
+    var paired = new TaskNoticeStore(path + ".paired", () => now);
+    Check(paired.Enqueue("Codex","test","已完成",TaskNoticeSourceKind.OfficialHook,new("s","t")), "first hook");
+    Check(!paired.Enqueue(TaskNoticeStore.McpTool,"title","已完成",TaskNoticeSourceKind.McpNotifyTask,new("s","t"),"Codex","1","detail")
+        && paired.Items.Single().Summary == "detail", "explicit cross-channel match");
+    Check(paired.Enqueue(TaskNoticeStore.McpTool,"title","已完成",TaskNoticeSourceKind.McpNotifyTask,new("s"),"Codex","2"), "session alone insufficient");
     var notices = new TaskNoticeStore(path, () => now);
     notices.SaveHookConfigs(new() { ["Cursor"] = "已创建。", ["Codex"] = "无需改动。", ["Gemini"] = "写入失败。" });
     Check(notices.HookConfig("Cursor") == "已创建。" && notices.EventStatus("Cursor") == "尚未收到过事件",

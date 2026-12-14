@@ -7,6 +7,9 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
     <ProjectReference Include="../BigBlueFish.Control/BigBlueFish.Control.csproj" Condition="'$(CompanionEdition)' != 'Safe'" />
     <ProjectReference Include="../BigBlueFish.Memory/BigBlueFish.Memory.csproj" />
+    <Compile Include="../BigBlueFish.Windows/Todos/TodoClickThrough.cs" Link="Shared/TodoClickThrough.cs" />
+    <Compile Include="../BigBlueFish.Windows/Todos/TodoNoteAppearancePreset.cs" Link="Shared/TodoNoteAppearancePreset.cs" />
+    <Compile Include="../BigBlueFish.Windows/Companion/CompanionChatSearch.cs" Link="Shared/CompanionChatSearch.cs" />
     <Compile Include="../BigBlueFish.Windows/Companion/CompanionPreferences.cs" Link="Shared/CompanionPreferences.cs" />
     <Compile Include="../BigBlueFish.Windows/Companion/CompanionAnimationPolicy.cs" Link="Shared/CompanionAnimationPolicy.cs" />
     <Compile Include="../BigBlueFish.Windows/Companion/CompanionDialogue.cs" Link="Shared/CompanionDialogue.cs" />

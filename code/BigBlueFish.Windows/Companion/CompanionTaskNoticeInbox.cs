@@ -36,6 +36,8 @@ public partial class MainWindow
         controls.Children.Add(unread);
         controls.Children.Add(all);
         controls.Children.Add(readAll);
+        var detail = new Button { Content = "查看详情", Margin = new Thickness(8,0,0,0) };
+        controls.Children.Add(detail);
         var status = new TextBlock { Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(status, Dock.Top);
         root.Children.Add(status);
@@ -95,6 +97,16 @@ public partial class MainWindow
         Refresh();
         window.Show();
         window.Activate();
+
+        string? selectedId = null;
+        list.SelectionChanged += (_, _) => { if (list.SelectedItem is NoticeRow selected) selectedId = selected.Id; };
+        detail.Click += (_, _) =>
+        {
+            if (selectedId != null && taskNoticeStore?.Items.FirstOrDefault(x => x.Id == selectedId) is { } entry)
+                MessageBox.Show(taskNoticeInbox!, string.Join(Environment.NewLine, new[] { entry.Source ?? entry.Tool, entry.ProjectName,
+                    entry.TaskTitle, entry.Status, entry.CreatedAt.ToLocalTime().ToString("g"), entry.Summary ?? "未保存摘要" }.Distinct()), "任务详情");
+            else MessageBox.Show("请在全部通知中选择一条记录。");
+        };
 
         void ReadRow(NoticeRow row) => ReadTaskNotice(row.Id,
             taskNoticeOverlay?.IsVisible == true && taskNoticeQueue.Visible.Any(item => item.Id == row.Id));

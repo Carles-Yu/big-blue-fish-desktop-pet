@@ -49,6 +49,7 @@ internal sealed class CompanionPreferences
     public bool CursorTaskNotices { get; set; } = true;
     public bool CodexTaskNotices { get; set; } = true;
     public bool GeminiTaskNotices { get; set; } = true;
+    public bool SaveTaskSummaries { get; set; }
     public bool McpTaskNotices { get; set; } = true;
     public DateTimeOffset? TaskNoticeMuteUntilUtc { get; set; }
 
@@ -57,7 +58,9 @@ internal sealed class CompanionPreferences
         "Cursor" => CursorTaskNotices,
         "Codex" => CodexTaskNotices,
         "Gemini" => GeminiTaskNotices,
+#if !COMPANION_LINUX
         BigBlueFish.DesktopHooks.TaskNoticeStore.McpTool => McpTaskNotices,
+#endif
         _ => false
     };
 

@@ -19,6 +19,12 @@ public partial class MainWindow
     private bool AgentQuestionOpen => agentPrompt != null;
     private void CloseAgentQuestion() => agentPrompt?.Close();
 
+    private static string? OptionalTaskText(JsonElement args, string key, int limit = 160) =>
+        args.TryGetProperty(key, out var value) && value.ValueKind != JsonValueKind.Null ? ControlTools.RequiredText(args, key, limit) : null;
+
+    private static BigBlueFish.DesktopHooks.TaskNoticeSessionKey? TaskKey(JsonElement args) =>
+        OptionalTaskText(args, "session_id") is { } session ? new(session, OptionalTaskText(args, "turn_id")) : null;
+
     private object NotifyAgentTask(JsonElement args)
     {
         var title = ControlTools.RequiredText(args, "title", 120);
@@ -26,7 +32,8 @@ public partial class MainWindow
         var status = ControlTools.RequiredText(args, "status", 20);
         if (status is not ("completed" or "failed")) throw new ArgumentException("status 必须为 completed 或 failed。");
         var phrase = status == "completed" ? "已完成" : "未能完成";
-        var accepted = EnqueueTaskNotice(TaskNoticeStore.McpTool, title, phrase, TaskNoticeSourceKind.McpNotifyTask);
+        var accepted = EnqueueTaskNotice(TaskNoticeStore.McpTool, title, phrase, TaskNoticeSourceKind.McpNotifyTask,
+            TaskKey(args), OptionalTaskText(args, "source", 60), OptionalTaskText(args, "task_id"), message, title);
         if (accepted && !TaskNoticesMuted)
             notifyIcon?.ShowBalloonTip(10000, title.Length > 63 ? title[..63] : title, message.Length > 240 ? message[..240] + "…" : message,
                 status == "completed" ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Warning);
