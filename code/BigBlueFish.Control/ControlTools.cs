@@ -62,6 +62,8 @@ public static class ControlTools
         "project":{"type":["string","null"],"maxLength":120,"description":"对应项目；用户没说就省略。"},
         "subtasks":{"type":"array","maxItems":50,"description":"子任务清单，可单独勾选。每项为文字，或{title,done}。","items":{"anyOf":[{"type":"string","minLength":1,"maxLength":200},{"type":"object","additionalProperties":false,"required":["title"],"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"done":{"type":"boolean"}}}]}},
         "priority":{"type":"string","enum":["high","medium","low"],"description":"优先级高/中/低；用户没说就省略，默认medium。"},
+        "reminder_enabled":{"type":"boolean"},
+        "advance_minutes":{"type":"integer","enum":[0,10,30,60]},
         "due":{"type":["string","null"],"maxLength":40,"description":"截止：日期yyyy-MM-dd，或时间yyyy-MM-ddTHH:mm（按本机时区）/带时区的ISO 8601；用户没说就省略。"}
         """;
     // Windows-only todo sticky note tools. Kept separate from Definitions so Linux and notify_task stay unchanged.
@@ -72,7 +74,7 @@ public static class ControlTools
         Tool("update_todo", "Windows：按id修改一条待办，只改提供的字段。project/due传null清空；subtasks整体替换，同名子任务保留勾选状态；completed可勾完或取消。", """{"id":{"type":"string","minLength":1,"maxLength":64}""" + "," + TodoFields + """
             ,"source":{"type":"string","maxLength":60},"completed":{"type":"boolean"}}
             """, ["id"]),
-        Tool("list_todos", "Windows：查看本机待办便签。status默认open（未完成），可选completed或all；可按project筛选。due_display为本机时区显示。", """{"status":{"type":"string","enum":["open","completed","all"],"default":"open"},"project":{"type":"string","maxLength":120}}"""),
+        Tool("list_todos", "Windows：查看本机待办便签。status默认open（未完成），可选completed、all、today、overdue、future；可按project筛选。due_display为本机时区显示。", """{"status":{"type":"string","enum":["open","completed","all","today","overdue","future"],"default":"open"},"project":{"type":"string","maxLength":120}}"""),
         Tool("complete_todo", "Windows：勾完一条待办；给subtask_id时只勾这个子任务。completed=false可取消勾选。不会删除便签。", """{"id":{"type":"string","minLength":1,"maxLength":64},"subtask_id":{"type":"string","minLength":1,"maxLength":64},"completed":{"type":"boolean","default":true}}""", ["id"])
     ];
     private static object Tool(string name, string description, string properties, string[]? required = null) => new {

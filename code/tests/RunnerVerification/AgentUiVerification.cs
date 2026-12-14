@@ -82,6 +82,41 @@ internal static class AgentUiVerification
                 var freeAnswer = Value(freeTask);
                 Check(freeAnswer.GetProperty("status").GetString() == "submitted" && freeAnswer.GetProperty("selectedIndex").ValueKind == JsonValueKind.Null
                     && freeAnswer.GetProperty("text").GetString() == text.Text, "Free-form answer works without options");
+                var testDir = Path.Combine(directory, Guid.NewGuid().ToString("N"));
+                var todos = new BigBlueFish.Todos.TodoStore(testDir);
+                Directory.SetCurrentDirectory(testDir);
+                var settings = new CompanionPreferences { TodoDeferFullscreen = false, TodoNotesVisible = false };
+                var host = new MainWindow(settings, todos);
+                void Invoke(string name) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(host, null);
+                Window? WindowField(string name) => typeof(MainWindow).GetField(name, flags)!.GetValue(host) as Window;
+                var example = todos.AddTodo("示例提醒", due:"2020-01-01");
+                Pump();
+                var alert = WindowField("reminderPopup")!;
+                Check(alert.IsVisible && !alert.ShowActivated && Children<TextBlock>(alert).Any(x => x.Text == example.Title), "Reminder card is nonactivating");
+                Children<System.Windows.Controls.Button>(alert).Single(b => Equals(b.Content,"分钟后提醒"))
+                    .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Pump();
+                Check(!alert.IsVisible && example.SnoozeUntil != null, "Snooze persists and hides the reminder");
+                Invoke("OpenTodoWindow");
+                Pump();
+                var editor = WindowField("todoWindow")!;
+                Check(Children<System.Windows.Controls.Button>(editor).Any(b => b.Content?.ToString() == "逾期 1"), "Overdue count in WPF");
+                editor.Close();
+                settings.TodoNotesVisible = true;
+                Invoke("StartTodoNotes");
+                Pump();
+                var note = app.Windows.OfType<CompanionTodoNote>().Single();
+                Check(note.IsVisible && example.Left != null, "Note is positioned");
+                note.SetClickThrough(true);
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(note).Handle;
+                Check((CompanionNative.GetStyle(hwnd,-20).ToInt64() & 32) != 0, "Click-through enabled");
+                note.SetClickThrough(false);
+                Check((CompanionNative.GetStyle(hwnd,-20).ToInt64() & 32) == 0, "Click-through disabled");
+                todos.SetCompleted(example.Id,true);
+                Pump();
+                Check(!note.IsVisible && !alert.IsVisible, "Completing hides both surfaces");
+                Invoke("StopTodoNotes");
+                host.Close();
                 Console.WriteLine("AGENT-UI-OK " + checks); result = 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); }

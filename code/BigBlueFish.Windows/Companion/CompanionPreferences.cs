@@ -66,6 +66,15 @@ internal sealed class CompanionPreferences
 
     internal bool TaskNoticesMuted(DateTimeOffset now) => TaskNoticeMuteUntilUtc is { } until && until > now;
     // Todo sticky notes: appearance is the user's choice only, deliberately absent from MCP SettingNames.
+    public bool TodoReminders { get; set; } = true;
+    public bool TodoAtDue { get; set; } = true;
+    public bool TodoAnimate { get; set; } = true;
+    public bool TodoDeferQuiet { get; set; } = true;
+    public bool TodoDeferFullscreen { get; set; } = true;
+    public bool TodoCatchUp { get; set; } = true;
+    public int TodoAdvance { get; set; } = 30;
+    public int TodoSnooze { get; set; } = 10;
+    public string TodoDayTime { get; set; } = "09:00";
     public bool TodoNotesVisible { get; set; } = true;
     public bool TodoNotesTopmost { get; set; } = true;
     public double TodoNotesOpacity { get; set; } = .95;
@@ -168,6 +177,9 @@ internal sealed class CompanionPreferences
                     s.SpeechMinMinutes = NormalizeSpeechMinimum(s.SpeechMinMinutes);
                     s.BubbleDurationIndex = Math.Clamp(s.BubbleDurationIndex, 0, BubbleDurations.Length - 1);
                     s.WeatherRegionCode = CompanionRegions.District(s.WeatherRegionCode).Code;
+                    if (s.TodoAdvance is not (0 or 10 or 30 or 60)) s.TodoAdvance = 30;
+                    if (s.TodoSnooze is not (5 or 10 or 30)) s.TodoSnooze = 10;
+                    if (!TimeOnly.TryParseExact(s.TodoDayTime, "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)) s.TodoDayTime = "09:00";
                     s.TodoNotesOpacity = double.IsFinite(s.TodoNotesOpacity) ? Math.Clamp(s.TodoNotesOpacity, .4, 1) : .95;
                     s.TodoNotesAppearance = TodoNoteAppearancePreset.Normalize(s.TodoNotesAppearance);
                     s.TodoNotesFontSize = double.IsFinite(s.TodoNotesFontSize) ? Math.Clamp(s.TodoNotesFontSize, 14, 28) : 18;

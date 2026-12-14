@@ -135,6 +135,35 @@ try
     Check(new TodoStore(Path.GetDirectoryName(bulk.FilePath)!).Items.All(x => x.Left != null)
         && !File.ReadAllText(bulk.FilePath+".bak").Contains("\"Left\": 0")
         && Directory.GetFiles(Path.GetDirectoryName(bulk.FilePath)!,"*.bak*").Length == 5, "one bulk commit with five generations");
+    var time = new DateTimeOffset(2026,12,14,8,29,0,TimeSpan.FromHours(8));
+    var dir = Path.Combine(root,"alerts");
+    var todos = new TodoStore(dir,china,()=>time);
+    var job = todos.Add(J(new {title="测试", due="2026-12-14T09:00", advance_minutes=30}));
+    var alerts = new TodoReminderService(todos);
+    var nine = new TimeOnly(9,0);
+    Check(alerts.Poll(false,true,nine).Count == 0, "not early");
+    time = time.AddMinutes(1);
+    Check(alerts.Poll(true,true,nine).Count == 0 && alerts.Poll(false,true,nine).Single().Stage == "advance", "defer and deliver");
+    todos = new TodoStore(dir,china,()=>time);
+    alerts = new TodoReminderService(todos);
+    Check(alerts.Poll(false,true,nine).Count == 0, "restart deduplication");
+    alerts.Snooze([job.Id],10);
+    time = time.AddMinutes(10);
+    Check(alerts.Poll(false,true,nine).Single().Stage == "snooze", "snooze");
+    todos.AddTodo("日期",due:"2026-12-14");
+    time = time.AddMinutes(21);
+    Check(alerts.Poll(false,true,nine).Count == 2 && todos.Query("overdue").Count() == 1, "date only morning and timed due");
+    todos.Update(J(new { id=job.Id, due="2026-12-15T09:00" }));
+    Check(todos.List(J(new {status="future"})).Single().Id == job.Id, "future");
+    time = time.AddDays(1);
+    Check(alerts.Poll(false,true,nine).Single().Id == job.Id && todos.Query("overdue").Count() == 2, "rescheduled and midnight");
+    alerts.Snooze([job.Id],5);
+    todos.SetCompleted(job.Id,true);
+    time = time.AddMinutes(5);
+    Check(alerts.Poll(false,true,nine).Count == 0, "completion cancels snooze");
+    todos.AddTodo("错过",due:"2026-12-14");
+    Check(alerts.Poll(false,true,nine,true).Count == 0 && alerts.Poll(false,true,nine).Count == 0,"skip startup catch-up");
+    Throws<ArgumentException>(()=>todos.Add(J(new {title="x",advance_minutes=8})), "invalid advance");
     // Memos live in the same store, default source is 聊天, and MCP list_todos does not mix them in.
     var memo = recovered.AddMemo("带伞提醒", "明天出门记得带折叠伞");
     Check(memo.Kind == TodoStore.MemoKind && memo.Source == "聊天" && memo.Body == "明天出门记得带折叠伞", "Memo stored with kind=memo and source=聊天");

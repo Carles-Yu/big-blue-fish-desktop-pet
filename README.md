@@ -4,9 +4,11 @@
 
 鱼鱼准备了一百多种可爱的动作表情，平时会在桌面上呼吸、哼歌、伸懒腰、吃零食、玩耍，到了饭点会认真吃饭，到了节日会换上应景的小活动，被点一下、被拎起来时也有专门设计的反应。每次启动，她都会提起裙摆向主人行礼请安；关闭时，也会用同样的礼仪和主人道别。
 
-维护版源码 **1.1.1** · [维护版发布页](https://github.com/Carles-Yu/big-blue-fish-desktop-pet/releases) · [上游发布页](https://github.com/Bai-Cute/big-blue-fish-desktop-pet/releases) · [维护指南](docs/PROJECT_BRIEF.md)
+维护版源码 **1.2.0** · [维护版发布页](https://github.com/Carles-Yu/big-blue-fish-desktop-pet/releases) · [上游发布页](https://github.com/Bai-Cute/big-blue-fish-desktop-pet/releases) · [维护指南](docs/PROJECT_BRIEF.md)
 
 Windows 维护版可用桌面便签、待办收纳箱和任务通知收件箱。托盘打开「待办」，拖动便签对齐，收起后从收纳箱贴回。数据在本机保存，最多保留五份历史备份。通知摘要默认不写入磁盘。
+
+在「桌宠 → 桌面便签 → 待办提醒」设置提前时间、安静与全屏延后。新建有时间的待办默认提前 30 分钟和到期各提醒一次，仅日期的待办当天 09:00 提醒。旧待办须在编辑时勾选提醒。提醒在本机运行，无需模型或 MCP。
 
 | 能力 | Windows 标准版 | Windows Safe | Linux 标准版 / Safe |
 |---|---|---|---|

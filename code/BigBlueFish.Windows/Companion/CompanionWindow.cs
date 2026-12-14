@@ -688,7 +688,9 @@ public partial class MainWindow
 
         if (videoPlayer != null) videoPlayer.Paused = !exitAnimation && (hiddenByUser || fullscreenHidden);
         SyncTaskNoticeOverlay();
-        SyncTodoNoteVisibility(CompanionNative.IsFullscreen());
+        var externalFullscreen = CompanionNative.IsFullscreen();
+        SyncTodoNoteVisibility(externalFullscreen);
+        if (remindersBlocked != DeferReminders(externalFullscreen)) CheckTodoReminders();
         if (exitAnimation || hiddenByUser || fullscreenHidden || !companionReady || dragging)
             return;
         if (bubble.Visibility == Visibility.Visible && now > bubbleUntil)

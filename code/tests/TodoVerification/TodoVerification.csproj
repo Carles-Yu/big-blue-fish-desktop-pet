@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The store is plain .NET inside the Windows app; verify it without opening any window. -->
+    <Compile Include="../../BigBlueFish.Windows/Todos/TodoReminderService.cs" Link="TodoReminderService.cs" />
     <Compile Include="../../BigBlueFish.Windows/Todos/TodoStore.cs" Link="TodoStore.cs" />
     <Compile Include="../../BigBlueFish.Windows/Todos/CompanionTodoSnap.cs" Link="CompanionTodoSnap.cs" />
     <Compile Include="../../BigBlueFish.Windows/Todos/TodoInboxPointer.cs" Link="TodoInboxPointer.cs" />

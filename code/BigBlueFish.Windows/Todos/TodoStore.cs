@@ -28,6 +28,27 @@ public sealed class TodoItem
     public List<TodoSubtask> Subtasks { get; set; } = new();
     public string Priority { get; set; } = TodoStore.DefaultPriority;
     // Either a local date "yyyy-MM-dd" or an instant "yyyy-MM-ddTHH:mm:sszzz".
+    public bool ReminderEnabled { get; set; }
+    public int AdvanceMinutes { get; set; } = 30;
+    public bool AdvanceSent { get; set; }
+    public bool DueSent { get; set; }
+    public DateTimeOffset? SnoozeUntil { get; set; }
+
+    internal void Configure(string? due, bool enabled, int minutes)
+    {
+        if (minutes is not (0 or 10 or 30 or 60)) throw new ArgumentException("提前时间可选 0、10、30、60 分钟。");
+        if (Due != due || enabled != ReminderEnabled)
+        {
+            DueSent = false;
+            SnoozeUntil = null;
+            AdvanceSent = false;
+        }
+        if (minutes != AdvanceMinutes) AdvanceSent = false;
+        Due = due;
+        AdvanceMinutes = minutes;
+        ReminderEnabled = enabled && due != null && Kind == TodoStore.DefaultKind;
+    }
+
     public string? Due { get; set; }
     public string? Source { get; set; }
     public bool Completed { get; set; }
@@ -66,7 +87,11 @@ public sealed class TodoStore
     private readonly Func<DateTimeOffset> clock;
     private List<TodoItem> items = new();
 
-    public TimeZoneInfo TimeZone { get; }
+    private readonly TimeZoneInfo? fixedZone;
+    public TimeZoneInfo TimeZone => fixedZone ?? TimeZoneInfo.Local;
+    public int DefaultAdvance { get; set; } = 30;
+    internal DateTimeOffset Now => clock();
+    internal void SaveAlerts(Action apply) => Commit(() => { apply(); return 0; }, false);
     public string FilePath => path;
     public IReadOnlyList<TodoItem> Items => items;
     public event Action? Changed;
@@ -75,7 +100,7 @@ public sealed class TodoStore
     {
         Directory.CreateDirectory(directory);
         path = Path.Combine(directory, "todos.json");
-        TimeZone = timeZone ?? TimeZoneInfo.Local;
+        fixedZone = timeZone;
         this.clock = clock ?? (() => DateTimeOffset.UtcNow);
         Load();
     }
@@ -206,9 +231,20 @@ public sealed class TodoStore
 
     // ---- MCP-shaped operations (argument validation lives here so it can be verified without a window) ----
 
+    private void ConfigureReminder(TodoItem item, JsonElement args, string? due, bool added)
+    {
+        var enabled = added || item.ReminderEnabled || item.Due == null && due != null;
+        if (args.TryGetProperty("reminder_enabled", out var flag))
+            enabled = flag.ValueKind is JsonValueKind.True or JsonValueKind.False ? flag.GetBoolean() : throw new ArgumentException("reminder_enabled 必须为布尔值。");
+        var minutes = added ? DefaultAdvance : item.AdvanceMinutes;
+        if (args.TryGetProperty("advance_minutes", out var value) && (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out minutes)))
+            throw new ArgumentException("advance_minutes 必须为整数。");
+        item.Configure(due, enabled, minutes);
+    }
+
     public TodoItem Add(JsonElement args, string? fallbackSource = null)
     {
-        Only(args, "title", "project", "subtasks", "priority", "due", "source");
+        Only(args, "title", "project", "subtasks", "priority", "due", "reminder_enabled", "advance_minutes", "source");
         var title = Text(args, "title", TitleLimit, true)!;
         var project = Text(args, "project", ProjectLimit, false);
         var priority = args.TryGetProperty("priority", out var p) && p.ValueKind != JsonValueKind.Null ? Priority(p) : DefaultPriority;
@@ -222,12 +258,13 @@ public sealed class TodoStore
             Id = NewId(), Title = title, Project = project, Priority = priority, Due = due, Source = source,
             Subtasks = subtasks, CreatedAt = now, UpdatedAt = now
         };
+        ConfigureReminder(item, args, due, true);
         return Commit(() => { items.Add(item); return item; });
     }
 
     public TodoItem Update(JsonElement args)
     {
-        Only(args, "id", "title", "project", "subtasks", "priority", "due", "source", "completed");
+        Only(args, "id", "title", "project", "subtasks", "priority", "due", "reminder_enabled", "advance_minutes", "source", "completed");
         var item = Find(Text(args, "id", 64, true)!);
         string? title = null, project = null, priority = null, due = null, source = null;
         bool setProject = false, setDue = false, setSource = false;
@@ -246,7 +283,7 @@ public sealed class TodoStore
             if (setProject) item.Project = project;
             if (setSource) item.Source = source;
             if (priority != null) item.Priority = priority;
-            if (setDue) item.Due = due;
+            ConfigureReminder(item, args, setDue ? due : item.Due, false);
             if (subtasks != null) item.Subtasks = subtasks;
             if (completed != null) MarkCompleted(item, completed.Value);
             item.UpdatedAt = clock();
@@ -275,13 +312,36 @@ public sealed class TodoStore
     {
         Only(args, "status", "project");
         var status = Text(args, "status", 20, false) ?? "open";
-        if (status is not ("open" or "completed" or "all")) throw new ArgumentException("status 只能是 open、completed 或 all。");
-        var project = Text(args, "project", ProjectLimit, false);
-        // list_todos returns todo items only; chat memos stay separate from the MCP todo list.
-        return items.Where(i => i.Kind == DefaultKind)
-            .Where(i => status == "all" || i.Completed == (status == "completed"))
+        if (status is not ("open" or "completed" or "all" or "today" or "overdue" or "future"))
+            throw new ArgumentException("不支持的待办筛选。");
+        return Query(status, Text(args, "project", ProjectLimit, false)).ToList();
+    }
+
+    internal IEnumerable<TodoItem> Query(string status, string? project = null, string? search = null)
+    {
+        var local = TimeZoneInfo.ConvertTime(clock(), TimeZone).DateTime;
+        DateTime Deadline(TodoItem item) => TodoReminderService.LocalDeadline(item.Due, TimeZone);
+        bool Match(TodoItem item)
+        {
+            if (item.Kind == MemoKind || status == "memo") return status == "memo" && item.Kind == MemoKind;
+            if (status == "all") return true;
+            if (status == "completed" || item.Completed) return status == "completed" && item.Completed;
+            if (status == "open") return true;
+            if (item.Due == null) return false;
+            var due = Deadline(item);
+            return status switch
+            {
+                "today" => due.Date == local.Date,
+                "overdue" => due < local,
+                "future" => due.Date > local.Date,
+                _ => false
+            };
+        }
+        return items.Where(Match)
             .Where(i => project == null || string.Equals(i.Project, project, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+            .Where(i => string.IsNullOrWhiteSpace(search) || new[] { i.Title, i.Project, i.Body }.Concat(i.Subtasks.Select(t => t.Title))
+                .Any(s => s?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) == true))
+            .OrderBy(Deadline).ThenBy(i => Array.IndexOf(Priorities,i.Priority)).ThenBy(i => i.CreatedAt);
     }
 
     public object Describe(TodoItem item) => new
@@ -292,6 +352,9 @@ public sealed class TodoStore
         priority = item.Priority,
         due = item.Due,
         due_display = DueDisplay(item.Due),
+        reminder_enabled = item.ReminderEnabled,
+        advance_minutes = item.AdvanceMinutes,
+        snooze_until = item.SnoozeUntil,
         source = item.Source,
         completed = item.Completed,
         subtasks = item.Subtasks.Select(t => new { id = t.Id, title = t.Title, done = t.Done }).ToArray(),
@@ -409,7 +472,7 @@ public sealed class TodoStore
         return Commit(() => { items.Add(item); return item; });
     }
 
-    public TodoItem AddTodo(string title, string? project = null, IEnumerable<string>? subtasks = null, string priority = DefaultPriority, string? due = null, string? source = null)
+    public TodoItem AddTodo(string title, string? project = null, IEnumerable<string>? subtasks = null, string priority = DefaultPriority, string? due = null, string? source = null, bool remind = true, int? advance = null)
     {
         var cleanTitle = RequireTextValue(title, "标题", TitleLimit);
         var cleanProject = Clean(project, ProjectLimit);
@@ -424,10 +487,11 @@ public sealed class TodoStore
             Id = NewId(), Kind = DefaultKind, Title = cleanTitle, Project = cleanProject, Priority = cleanPriority,
             Due = cleanDue, Source = cleanSource, Subtasks = builtSubtasks, CreatedAt = now, UpdatedAt = now
         };
+        item.Configure(cleanDue, remind, advance ?? DefaultAdvance);
         return Commit(() => { items.Add(item); return item; });
     }
 
-    public TodoItem UpdateItem(string id, string title, string? project, IEnumerable<string>? subtaskTitles, string priority, string? due, string? body = null)
+    public TodoItem UpdateItem(string id, string title, string? project, IEnumerable<string>? subtaskTitles, string priority, string? due, string? body = null, bool? remind = null, int? advance = null)
     {
         var item = Find(id);
         var cleanTitle = RequireTextValue(title, "标题", TitleLimit);
@@ -443,7 +507,7 @@ public sealed class TodoStore
             item.Title = cleanTitle;
             item.Project = cleanProject;
             item.Priority = cleanPriority;
-            item.Due = cleanDue;
+            item.Configure(cleanDue, remind ?? item.ReminderEnabled, advance ?? item.AdvanceMinutes);
             item.Body = cleanBody;
             item.Subtasks = builtSubtasks;
             item.UpdatedAt = clock();
@@ -531,6 +595,7 @@ public sealed class TodoStore
     {
         if (item.Completed == done) return;
         item.Completed = done;
+        item.SnoozeUntil = null;
         item.CompletedAt = done ? clock() : null;
     }
 

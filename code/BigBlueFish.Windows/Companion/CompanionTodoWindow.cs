@@ -11,6 +11,8 @@ namespace BigBlueFish.Windows;
 
 public partial class MainWindow
 {
+    private Action<string>? focusTodo;
+    private Action? updateTodoDates;
     private Window? todoWindow;
 
     private void OpenTodoWindow()
@@ -43,6 +45,13 @@ public partial class MainWindow
         var header = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         header.Children.Add(new TextBlock { Text = "鱼鱼的待办", FontSize = 27, Foreground = Brushes.MidnightBlue });
         header.Children.Add(Note("手动新建、修改与勾选待办，并定位到桌面便签；备忘录请在聊天角落用口令记下。"));
+        var search = new TextBox { Width = 235, Padding = new Thickness(6), ToolTip = "搜索标题、正文、项目或子任务" };
+        var projects = new ComboBox { Width = 165, Margin = new Thickness(12,0,0,0) };
+        var filters = new WrapPanel { Margin = new Thickness(0,8,0,0) };
+        filters.Children.Add(new TextBlock { Text = "搜索  ", VerticalAlignment = VerticalAlignment.Center });
+        filters.Children.Add(search);
+        filters.Children.Add(projects);
+        header.Children.Add(filters);
         Grid.SetColumnSpan(header, 3);
         root.Children.Add(header);
 
@@ -51,7 +60,7 @@ public partial class MainWindow
         leftPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         leftPanel.RowDefinitions.Add(new RowDefinition());
 
-        var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        var filterBar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
         var filterButtons = new Dictionary<string, Button>();
         var listHost = new StackPanel();
         var listScroll = new ScrollViewer { Content = listHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -79,6 +88,13 @@ public partial class MainWindow
         var dueLabel = new TextBlock { Text = "截止时间（可选，如 2026-12-01 或 2026-12-01 15:00）", FontSize = 14, Foreground = Brushes.SlateGray, TextWrapping = TextWrapping.Wrap };
         var dueBox = new TextBox { FontSize = 15, Padding = new Thickness(8, 6, 8, 6), MaxLength = 40, Margin = new Thickness(0, 2, 0, 8) };
 
+        var reminders = new WrapPanel { Margin = new Thickness(0,2,0,10) };
+        var enabled = new CheckBox { Content = "到期提醒", IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
+        var minutes = new ComboBox { ItemsSource = new[] { 0,10,30,60 }, SelectedItem = preferences.TodoAdvance };
+        reminders.Children.Add(enabled);
+        reminders.Children.Add(new TextBlock { Text = "   提前 ", VerticalAlignment = VerticalAlignment.Center });
+        reminders.Children.Add(minutes);
+        reminders.Children.Add(new TextBlock { Text = " 分钟", VerticalAlignment = VerticalAlignment.Center });
         var subtasksLabel = new TextBlock { Text = "子任务（可选，每行一项）", FontSize = 14, Foreground = Brushes.SlateGray };
         var subtasksBox = new TextBox { FontSize = 15, Padding = new Thickness(8, 6, 8, 6), AcceptsReturn = true, MinHeight = 76, MaxHeight = 130, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 2, 0, 8) };
 
@@ -105,6 +121,9 @@ public partial class MainWindow
             titleBox.Text = "";
             projectBox.Text = "";
             priorityBox.SelectedIndex = 1;
+            reminders.Visibility = Visibility.Visible;
+            enabled.IsChecked = true;
+            minutes.SelectedItem = preferences.TodoAdvance;
             dueBox.Text = "";
             subtasksBox.Text = "";
             bodyBox.Text = "";
@@ -123,6 +142,9 @@ public partial class MainWindow
             titleBox.Text = item.Title;
             projectBox.Text = item.Project ?? "";
             priorityBox.SelectedIndex = item.Priority switch { "high" => 0, "low" => 2, _ => 1 };
+            reminders.Visibility = isMemo ? Visibility.Collapsed : Visibility.Visible;
+            enabled.IsChecked = item.ReminderEnabled || item.Due == null;
+            minutes.SelectedItem = item.AdvanceMinutes;
             dueBox.Text = item.Due ?? "";
             subtasksBox.Text = string.Join(Environment.NewLine, item.Subtasks.Select(t => t.Title));
             bodyBox.Text = item.Body ?? "";
@@ -142,9 +164,9 @@ public partial class MainWindow
                 var priority = (priorityBox.SelectedItem as ComboBoxItem)?.Tag as string ?? TodoStore.DefaultPriority;
                 var subtaskLines = subtasksBox.Text.Replace("\r\n", "\n").Split('\n').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
                 if (editingId == null)
-                    store.AddTodo(titleBox.Text, projectBox.Text, subtaskLines, priority, dueBox.Text);
+                    store.AddTodo(titleBox.Text, projectBox.Text, subtaskLines, priority, dueBox.Text, remind: enabled.IsChecked == true, advance: (int)minutes.SelectedItem);
                 else
-                    store.UpdateItem(editingId, titleBox.Text, projectBox.Text, subtaskLines, priority, dueBox.Text, bodyBox.Text);
+                    store.UpdateItem(editingId, titleBox.Text, projectBox.Text, subtaskLines, priority, dueBox.Text, bodyBox.Text, enabled.IsChecked == true, (int)minutes.SelectedItem);
                 ResetForm();
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.IO.IOException)
@@ -167,6 +189,7 @@ public partial class MainWindow
         formStack.Children.Add(priorityBox);
         formStack.Children.Add(dueLabel);
         formStack.Children.Add(dueBox);
+        formStack.Children.Add(reminders);
         formStack.Children.Add(subtasksLabel);
         formStack.Children.Add(subtasksBox);
         formStack.Children.Add(bodyLabel);
@@ -192,13 +215,10 @@ public partial class MainWindow
             foreach (var pair in filterButtons)
                 pair.Value.Background = pair.Key == filter ? new SolidColorBrush(Color.FromRgb(220, 234, 255)) : Brushes.White;
 
-            var visible = store.Items.Where(i => filter switch
-            {
-                "open" => i.Kind == TodoStore.DefaultKind && !i.Completed,
-                "completed" => i.Kind == TodoStore.DefaultKind && i.Completed,
-                "memo" => i.Kind == TodoStore.MemoKind,
-                _ => true
-            }).ToList();
+            var project = projects.SelectedIndex > 0 ? projects.SelectedItem as string : null;
+            foreach (var pair in filterButtons)
+                pair.Value.Content = $"{pair.Value.Tag} {store.Query(pair.Key, project, search.Text).Count()}";
+            var visible = store.Query(filter, project, search.Text).ToList();
 
             listHost.Children.Clear();
             if (visible.Count == 0)
@@ -281,6 +301,7 @@ public partial class MainWindow
                 {
                     item.Project,
                     store.DueDisplay(item.Due) is { } due ? "截止 " + due : null,
+                    item.ReminderEnabled ? item.AdvanceMinutes > 0 && item.Due?.Length > 10 ? $"提前 {item.AdvanceMinutes} 分钟" : "已开启提醒" : null,
                     item.Source is { } source ? "来自 " + source : null
                 }.Where(s => !string.IsNullOrEmpty(s)).ToArray();
                 if (meta.Length > 0)
@@ -379,9 +400,9 @@ public partial class MainWindow
             }
         }
 
-        foreach (var (key, label) in new[] { ("open", "未完成"), ("completed", "已完成"), ("memo", "备忘录"), ("all", "全部") })
+        foreach (var (key, label) in new[] { ("today","今日"), ("overdue","逾期"), ("future","未来"), ("open", "全部"), ("completed", "已完成"), ("memo", "备忘录") })
         {
-            var btn = new Button { Content = label, FontSize = 15, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
+            var btn = new Button { Content = label, Tag = label, FontSize = 14, Padding = new Thickness(7, 5, 7, 5), Margin = new Thickness(0, 0, 8, 0) };
             btn.Click += (_, _) => { filter = key; RenderList(); };
             filterButtons[key] = btn;
             filterBar.Children.Add(btn);
@@ -405,9 +426,32 @@ public partial class MainWindow
         CompanionSettingsTheme.Apply(w, "鱼鱼的待办");
         saveButton.Style = (Style)w.FindResource("FishPrimaryButtonStyle");
         todoWindow = w;
-        void OnStoreChanged() => Dispatcher.BeginInvoke(RenderList);
+        void RefreshProjects()
+        {
+            string? selected = projects.SelectedItem as string;
+            projects.ItemsSource = new[] { "全部项目" }.Concat(store.Items.Select(t => t.Project).OfType<string>().Distinct().Order()).ToArray();
+            projects.SelectedItem = selected;
+            if (projects.SelectedIndex < 0) projects.SelectedIndex = 0;
+            RenderList();
+        }
+        RefreshProjects();
+        projects.SelectionChanged += (_,_) => RenderList();
+        search.TextChanged += (_,_) => RenderList();
+        updateTodoDates = RenderList;
+        focusTodo = id =>
+        {
+            if (id == "") { filter = "open"; search.Text = ""; projects.SelectedIndex = 0; RenderList(); return; }
+            if (store.Items.FirstOrDefault(t => t.Id == id) is not { } item) return;
+            filter = "open";
+            projects.SelectedIndex = 0;
+            search.Text = item.Title;
+            RenderList();
+            LoadIntoForm(item);
+            listScroll.ScrollToTop();
+        };
+        void OnStoreChanged() => Dispatcher.BeginInvoke(RefreshProjects);
         store.Changed += OnStoreChanged;
-        w.Closed += (_, _) => { store.Changed -= OnStoreChanged; todoWindow = null; };
+        w.Closed += (_, _) => { store.Changed -= OnStoreChanged; todoWindow = null; focusTodo = null; updateTodoDates = null; };
         RenderList();
         w.Show();
         w.Activate();

@@ -33,6 +33,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
             {
                 todoStore = new TodoStore(TodoStore.DefaultDirectory());
                 todoStore.Changed += QueueTodoRefresh;
+                StartTodoReminders(todoStore);
                 if (todoStore.RecoveryMessage is { } message)
                     Dispatcher.BeginInvoke(() => ReportTodoProblem(message));
             }
@@ -48,6 +49,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
 
     private void StopTodoNotes()
     {
+        StopTodoReminders();
         snapGuides?.HideGuides();
         if (snapGuides != null)
         {
@@ -339,7 +341,7 @@ public partial class MainWindow : ICompanionTodoSnapHost
         void Toggle(string label, bool value, Action<bool> change)
         {
             var box = new CheckBox { Content = label, IsChecked = value, Margin = new Thickness(0, 7, 0, 7) };
-            box.Click += (_, _) => { change(box.IsChecked == true); SaveCompanion(); QueueTodoRefresh(); };
+            box.Click += (_, _) => { change(box.IsChecked == true); SaveCompanion(); QueueTodoRefresh(); CheckTodoReminders(); };
             panel.Children.Add(box);
         }
         Toggle("显示待办便签", preferences.TodoNotesVisible, v => preferences.TodoNotesVisible = v);
@@ -424,6 +426,35 @@ public partial class MainWindow : ICompanionTodoSnapHost
             catch (System.ComponentModel.Win32Exception error) { ReportTodoProblem(error.Message); }
         };
         panel.Children.Add(folder);
+        panel.Children.Add(new TextBlock { Text = "待办提醒", FontWeight = FontWeights.Bold, Margin = new Thickness(0,16,0,4) });
+        Toggle("开启待办提醒", preferences.TodoReminders, v => preferences.TodoReminders = v);
+        Toggle("到期时提醒", preferences.TodoAtDue, v => preferences.TodoAtDue = v);
+        Toggle("提醒时播放鱼鱼动作", preferences.TodoAnimate, v => preferences.TodoAnimate = v);
+        Toggle("安静时段延后提醒", preferences.TodoDeferQuiet, v => preferences.TodoDeferQuiet = v);
+        Toggle("全屏时延后提醒", preferences.TodoDeferFullscreen, v => preferences.TodoDeferFullscreen = v);
+        Toggle("启动时补发错过的提醒", preferences.TodoCatchUp, v => preferences.TodoCatchUp = v);
+        void Minutes(string label, int[] choices, int current, Action<int> change)
+        {
+            panel.Children.Add(new TextBlock { Text = label });
+            var pick = new ComboBox { ItemsSource = choices, SelectedItem = current, Margin = new Thickness(0,4,0,8) };
+            pick.SelectionChanged += (_,_) => { change((int)pick.SelectedItem); SaveCompanion(); };
+            panel.Children.Add(pick);
+        }
+        Minutes("默认提前分钟数（0 表示仅到期）", [0,10,30,60], preferences.TodoAdvance, v =>
+        {
+            preferences.TodoAdvance = v;
+            if (todoStore != null) todoStore.DefaultAdvance = v;
+        });
+        Minutes("默认稍后提醒分钟数", [5,10,30], preferences.TodoSnooze, v => preferences.TodoSnooze = v);
+        panel.Children.Add(new TextBlock { Text = "仅日期任务提醒时间（HH:mm）" });
+        var dayTime = new TextBox { Text = preferences.TodoDayTime, MaxLength = 5 };
+        dayTime.LostFocus += (_,_) =>
+        {
+            if (TimeOnly.TryParseExact(dayTime.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
+            { preferences.TodoDayTime = dayTime.Text; SaveCompanion(); }
+            else dayTime.Text = preferences.TodoDayTime;
+        };
+        panel.Children.Add(dayTime);
         panel.Children.Add(reset);
     }
 
