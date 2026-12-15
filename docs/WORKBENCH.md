@@ -55,3 +55,7 @@ python tests/VerifyCodexWorkbench.py
 | 编译 | Windows x64 OCR 标准版及 Safe、Linux x64 标准版在 Windows 上编译通过。Linux 未执行图形界面。 |
 
 仅验证本地代码和构建。当前有运行中的桌宠，隔离测试没有退出或更新它。只有一台 1920×1080 显示器，尚未实测多屏混合 DPI、真实鼠标拖动、物理全屏和系统休眠、覆盖安装、三家宿主的真实结束 Hook 及 Cursor / Gemini 主动上报。未生成或发布安装包。
+
+## 新建只读任务
+
+工作台工具栏有「新建任务」，第一版只提供 Codex。选择项目目录，填写任务原文，先查看将发送的目录、原文和限制。只有点「确认启动」才会启动；返回修改不会启动。连接是单独的长连接 app-server，不复用额度查询的短连接。thread 和这一轮都使用只读沙箱，Codex 只出计划。若 Codex 请求批准改文件或执行，工作台显示该请求，默认不放行写入。可以追加说明或停止。控制会话保存在 `%LOCALAPPDATA%/BigBlueFish/task-notices/agent-control.json`，不写入 `agent-active.json`。重启后原先运行中或等待确认的控制任务显示为状态未知，不假装还在运行，也不承诺用 thread ID 恢复。

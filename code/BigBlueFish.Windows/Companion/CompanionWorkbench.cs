@@ -312,6 +312,7 @@ public partial class MainWindow
         mute.Click += (_,_) => ToggleTaskNoticeMute();
         toolbar.Children.Add(history);
         toolbar.Children.Add(mute);
+        AttachCodexControlPanel(root, toolbar);
         var window = new Window
         {
             Title = "鱼鱼的工作台", Width = Math.Min(970,SystemParameters.WorkArea.Width-32),
